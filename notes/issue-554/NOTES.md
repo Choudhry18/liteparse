@@ -446,7 +446,9 @@ branch. The other 5 categories are the same. **opendataloader-bench (v20):** ove
 
 ### A. Before this pull request
 
-1. Commit v20 and push it. The fork has v17 (`7967abe`).
+1. Done: v20 is commit `7e82a3f` on the fork.
+2a. Rebase onto upstream `main` (`4730ebd`, 73 commits ahead). Upstream adds `Block::MergedTable` and
+    `table_fix.rs`, which overlap this branch.
 2. Drop the `notes:` commits from the branch.
 3. Get a code review of the v12 to v17 changes. No one other than the author has read them.
 4. Done: olmOCR-bench and opendataloader-bench ran (section 5).
