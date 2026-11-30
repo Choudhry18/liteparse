@@ -9,7 +9,7 @@
 //!   the sub-columns it is centred over instead of the first one only;
 //! - dot / underscore leaders are stripped from cell text.
 
-use super::blocks::{Block, Cell, SpanCell};
+use super::blocks::{Block, Cell, PositionedBlock, SpanCell};
 use crate::types::Rect;
 
 /// A cell on the dense grid: top-left slot, spans, text, box.
@@ -31,7 +31,20 @@ struct Dense {
 }
 
 /// Apply the clean-up to a table block in place (other blocks are untouched).
+///
+/// A table with covered cells (see `tables::colspan_mask`) is left alone here.
+/// It keeps its column grid until `split_repeated_header_tables` has run, and
+/// then `merge_spanned_tables` turns it into a merged table and cleans it up.
 pub(super) fn fix_block(block: &mut Block) {
+    if let Block::Table { header, rows } = block
+        && header
+            .iter()
+            .chain(rows.iter())
+            .flatten()
+            .any(|c| c.covered)
+    {
+        return;
+    }
     match block {
         Block::MergedTable { rows, header_rows } => {
             let Some(mut d) = from_span_rows(rows, *header_rows) else {
@@ -66,6 +79,7 @@ pub(super) fn fix_block(block: &mut Block) {
                             text: c.text,
                             bbox: c.bbox,
                             text_item_indices: c.text_item_indices,
+                            ..Cell::default()
                         })
                         .collect()
                 })
@@ -79,6 +93,25 @@ pub(super) fn fix_block(block: &mut Block) {
         }
         _ => {}
     }
+}
+
+/// Turn each table with covered cells into a merged table, and apply the
+/// clean-up of `fix_block` to it. Its covered cells are the spans of the
+/// merged table.
+pub fn merge_spanned_tables(blocks: Vec<PositionedBlock>) -> Vec<PositionedBlock> {
+    blocks
+        .into_iter()
+        .map(|mut pb| {
+            if let Block::Table { header, rows } = &pb.block
+                && let Some((rows, header_rows)) =
+                    super::blocks::table_span_rows(header.as_deref(), rows)
+            {
+                pb.block = Block::MergedTable { rows, header_rows };
+                fix_block(&mut pb.block);
+            }
+            pb
+        })
+        .collect()
 }
 
 /// Apply underline (`<u>…</u>`) and strikethrough (`~~…~~`) decorations from
