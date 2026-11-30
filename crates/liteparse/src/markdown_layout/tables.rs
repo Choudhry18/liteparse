@@ -5033,9 +5033,12 @@ fn is_digit_group_pair(a: &RowWord, b: &RowWord) -> bool {
 /// the drawn rules do not show.
 ///   - Both words are numbers, not a digit-group pair ("10 000"), and each one
 ///     aligns with a number in another row.
-///   - A column boundary of the group falls in the gap between the words, and
-///     each word aligns with a word inside one column in at least 2 other
+///   - A column boundary of the group falls in the gap between the words. One
+///     word is a number that aligns with a number in another row, and the
+///     other word aligns with a word inside one column in at least 2 other
 ///     rows. PDFium can join two cells into one text run ("118 KR603001").
+///     Two plain words do not count: the lines of running text in one cell
+///     start at the same x, so their words align by chance.
 ///
 /// A lone currency sign belongs to the number after it. Such a group was a
 /// merge of real columns, so its boundaries stay cell edges.
@@ -5107,7 +5110,9 @@ fn unmerge_glued_numbers(
             a.line == b.line
                 && !is_digit_group_pair(a, b)
                 && ((numbers && aligned_number(a) && aligned_number(b))
-                    || (gap_on_boundary(a, b) && aligned_value(a) && aligned_value(b)))
+                    || (gap_on_boundary(a, b)
+                        && ((a.is_number() && aligned_number(a) && aligned_value(b))
+                            || (b.is_number() && aligned_number(b) && aligned_value(a)))))
         });
         if let Some(p) = glued {
             if dbg {
