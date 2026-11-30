@@ -5034,8 +5034,8 @@ fn is_digit_group_pair(a: &RowWord, b: &RowWord) -> bool {
 ///   - Both words are numbers, not a digit-group pair ("10 000"), and each one
 ///     aligns with a number in another row.
 ///   - A column boundary of the group falls in the gap between the words, and
-///     each word aligns with a word in another row. PDFium can join two cells
-///     into one text run ("118 KR603001").
+///     each word aligns with a word inside one column in at least 2 other
+///     rows. PDFium can join two cells into one text run ("118 KR603001").
 ///
 /// A lone currency sign belongs to the number after it. Such a group was a
 /// merge of real columns, so its boundaries stay cell edges.
@@ -5048,18 +5048,31 @@ fn unmerge_glued_numbers(
 ) {
     const ALIGN_PT: f32 = 2.5;
     let n_cols = row_mask.len();
-    // `w` lines up with a word of another row (a number, when `numbers`).
-    let aligned = |w: &RowWord, numbers: bool| {
+    let lines_up = |o: &RowWord, w: &RowWord| {
+        (o.x1 - w.x1).abs() <= ALIGN_PT || (o.x0 - w.x0).abs() <= ALIGN_PT
+    };
+    // `w` lines up with a number in another row.
+    let aligned_number = |w: &RowWord| {
         row_words
             .iter()
             .enumerate()
             .filter(|(row, _)| *row != r)
-            .any(|(_, words)| {
-                words.iter().any(|o| {
-                    (!numbers || o.is_number())
-                        && ((o.x1 - w.x1).abs() <= ALIGN_PT || (o.x0 - w.x0).abs() <= ALIGN_PT)
-                })
+            .any(|(_, words)| words.iter().any(|o| o.is_number() && lines_up(o, w)))
+    };
+    // `w` lines up with a column value in at least 2 other rows: a word that
+    // sits inside one column. Words of running text line up by chance in one
+    // row more often.
+    let in_one_column = |o: &RowWord| find_bucket(xs, o.x0 + 0.5) == find_bucket(xs, o.x1 - 0.5);
+    let aligned_value = |w: &RowWord| {
+        row_words
+            .iter()
+            .enumerate()
+            .filter(|(row, words)| {
+                *row != r && words.iter().any(|o| in_one_column(o) && lines_up(o, w))
             })
+            .take(2)
+            .count()
+            == 2
     };
     // A lone currency sign ("$ (32,766)") belongs to the number after it.
     let currency = |w: &RowWord| matches!(w.text.as_str(), "$" | "\u{20ac}" | "\u{a3}" | "\u{a5}");
@@ -5093,8 +5106,8 @@ fn unmerge_glued_numbers(
             let numbers = a.is_number() && b.is_number();
             a.line == b.line
                 && !is_digit_group_pair(a, b)
-                && ((numbers && aligned(a, true) && aligned(b, true))
-                    || (gap_on_boundary(a, b) && aligned(a, false) && aligned(b, false)))
+                && ((numbers && aligned_number(a) && aligned_number(b))
+                    || (gap_on_boundary(a, b) && aligned_value(a) && aligned_value(b)))
         });
         if let Some(p) = glued {
             if dbg {
