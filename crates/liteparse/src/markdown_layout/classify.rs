@@ -77,9 +77,10 @@ enum Interruption {
     /// A divider rule, carrying the region of the stroke that produced it.
     Hr(crate::types::Rect),
     Figure(crate::types::ImageRef),
-    /// A ruled table detected by the global pass, already fully built. Emitted
-    /// at its top-y position like other interruptions; its lines were pulled
-    /// out of the region pipeline so it won't be re-detected per-region.
+    /// A ruled table detected by the global pass, already fully built, or a
+    /// caption of that table. Emitted at its top-y position like other
+    /// interruptions; its lines were pulled out of the region pipeline so it
+    /// won't be re-detected per-region.
     Table(super::blocks::PositionedBlock),
 }
 
@@ -496,6 +497,27 @@ pub fn classify_page_with_filters(
             .iter()
             .map(|&i| lines[i].bbox.y)
             .fold(f32::INFINITY, f32::min);
+        // The run's interstitials (a caption above a ruled grid, see
+        // `tables::take_title_rows`) come from consumed lines, so they print
+        // here, above the table. The sort below is stable, so they stay first.
+        for note in run
+            .interstitials
+            .iter()
+            .filter(|n| !n.text.trim().is_empty())
+        {
+            global_ruled_tables.push((
+                top_y,
+                PositionedBlock::sourced(
+                    Block::Paragraph {
+                        text: escape_inline(&collapse_whitespace(&note.text)),
+                        bold: false,
+                        italic: false,
+                    },
+                    note.bbox.clone(),
+                    note.text_item_indices.clone(),
+                ),
+            ));
+        }
         global_ruled_tables.push((
             top_y,
             PositionedBlock::sourced(run.block, run.bbox, run.item_indices),
