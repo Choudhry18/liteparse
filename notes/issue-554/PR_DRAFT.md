@@ -10,10 +10,10 @@ boundary. The words went into different cells, and the row lost its reading orde
 With this change, the row becomes one cell that spans the columns (`colspan`). Tables without
 such a row give the same output as before.
 
-- Markdown: a table with a spanning cell is an HTML `<table>` with `colspan`. Other tables stay
-  pipe tables, the same as on `main`.
-- `--extract-blocks` JSON: the block kind stays `"table"`, with one cell per column. The first
-  cell of a span gets `colspan`. A covered cell is empty and has no box.
+- A ruled table with a spanning cell becomes a `Block::MergedTable` after the repeated-header
+  split (`merge_spanned_tables`). So the markdown renders it as an HTML `<table>` with
+  `colspan`, `table_fix` cleans it up through its span path, and `--extract-blocks` writes it
+  as kind `merged_table`. Tables without a spanning cell are the same as on `main`.
 - Plain text and default `--format json` do not change. They were the same on all 1,753
   ParseBench-2 table pages.
 
@@ -68,28 +68,28 @@ Merges change what the header passes see. These rules keep the header correct:
 
 ## Benchmark results
 
-All runs use one `main` binary (the base of this branch, `a684a4a`) and one binary of this PR,
-with `--no-ocr`.
+All runs use one `main` binary (`4730ebd`) and one binary of this PR, with `--no-ocr`.
 
 | Benchmark | Score | main | this PR | Change |
 |---|---|---|---|---|
-| ParseBench-2 (4,317 pages) | Official overall | 0.4643 | 0.4687 | **+0.0044** |
-| olmOCR-bench (1,403 pages) | Table tests passed | 549 / 1,022 | 552 / 1,022 | **+3**, no new failures |
-| olmOCR-bench | The other 5 categories | | | the same |
-| opendataloader-bench (200 docs) | Overall | 0.8862 | 0.8860 | -0.0002 |
-| opendataloader-bench | Table structure (TEDS) | 0.8277 | 0.8251 | -0.0026 (3 docs change) |
+| ParseBench-2 (4,317 pages) | Official overall | 0.4673 | 0.4716 | **+0.0043** |
+| olmOCR-bench (1,403 pages) | Table tests passed | 536 / 1,022 | 543 / 1,022 | **+7** (9 gained, 2 lost) |
+| olmOCR-bench | Headers and footers | 427 / 760 | 425 / 760 | -2 |
+| olmOCR-bench | The other 4 categories | | | the same |
+| opendataloader-bench (200 docs) | Overall | 0.8867 | 0.8866 | -0.0001 |
+| opendataloader-bench | Table structure (TEDS) | 0.8230 | 0.8201 | -0.0029 (1 doc) |
 
 ### ParseBench-2
 
 | Dimension | main | this PR | Change |
 |---|---|---|---|
-| Tables | 0.3587 | 0.3762 | +0.0175 |
-| Forms | 0.7174 | 0.7256 | +0.0082 |
-| Text | 0.5509 | 0.5514 | +0.0005 |
-| Layout | 0.4860 | 0.4861 | +0.0001 |
-| Charts | 0.0107 | 0.0108 | +0.0001 |
-| Formatting | 0.6622 | 0.6623 | +0.0000 |
-| **Overall** | **0.4643** | **0.4687** | **+0.0044** |
+| Tables | 0.3592 | 0.3767 | +0.0175 |
+| Forms | 0.7170 | 0.7241 | +0.0072 |
+| Text | 0.5495 | 0.5499 | +0.0004 |
+| Formatting | 0.6866 | 0.6871 | +0.0004 |
+| Layout | 0.4806 | 0.4808 | +0.0003 |
+| Charts | 0.0108 | 0.0107 | -0.0001 |
+| **Overall** | **0.4673** | **0.4716** | **+0.0043** |
 
 The score is `table_next` for tables and `forms_v2` for forms. The "all pages" columns are the
 official subset scores. For the 4 table subsets that are new in ParseBench-2, the change per
@@ -98,19 +98,21 @@ interval of the mean change per page.
 
 | Subset | Pages | main, all pages | this PR, all pages | Change per page | Better / worse |
 |---|---|---|---|---|---|
-| `complex_table_headers` | 149 | 0.0538 | 0.0558 | | |
-| `financial_tables` | 319 | 0.2702 | 0.2822 | | |
-| `insurance_filing_tables` | 412 | 0.3546 | 0.3834 | | |
-| `dense_tables` | 373 | 0.4670 | 0.4716 | | |
-| The 4 subsets above, pages not in v1 | 1,239 | | | +0.0143 [+0.0091, +0.0199] | 120 / 19 |
-| `tables` (the ParseBench v1 pages) | 500 | 0.4310 | 0.4541 | +0.0231 [+0.0155, +0.0319] | 55 / 2 |
-| `forms` | 500 | 0.6933 | 0.7023 | +0.0090 [+0.0055, +0.0130] | 49 / 6 |
-| `fillable_forms` | 100 | 0.8860 | 0.8893 | +0.0033 [+0.0011, +0.0060] | 11 / 0 |
-| `text`, `charts`, `layout`, `headings`, `strikeout`, `underline` | 1,943 | | | about 0 | |
+| `complex_table_headers` | 149 | 0.0522 | 0.0541 | | |
+| `financial_tables` | 319 | 0.2691 | 0.2810 | | |
+| `insurance_filing_tables` | 412 | 0.3575 | 0.3903 | | |
+| `dense_tables` | 373 | 0.4708 | 0.4732 | | |
+| The 4 subsets above, pages not in v1 | 1,239 | | | +0.0149 [+0.0095, +0.0208] | 119 / 14 |
+| `tables` (the ParseBench v1 pages) | 500 | 0.4309 | 0.4537 | +0.0228 [+0.0151, +0.0313] | 54 / 3 |
+| `forms` | 500 | 0.6930 | 0.7006 | +0.0076 [+0.0049, +0.0105] | 56 / 8 |
+| `fillable_forms` | 100 | 0.8849 | 0.8887 | +0.0038 [+0.0013, +0.0070] | 11 / 1 |
+| `strikeout` | 128 | | | +0.0124 | 4 / 0 |
+| `underline` | 125 | | | -0.0061 | 0 / 1 |
+| `text`, `charts`, `layout`, `headings` | 1,711 | | | about 0 | |
 
 **Note:** the development used ParseBench-2 to find regressions. Thus these subsets are not a
-clean held-out test. olmOCR-bench and opendataloader-bench were not used during development,
-except for the title rule, which came from the olmOCR-bench results.
+clean held-out test. olmOCR-bench and opendataloader-bench were used for the title rule and for
+the checks after the rebase.
 
 ### olmOCR-bench and opendataloader-bench
 
@@ -119,11 +121,14 @@ The upstream harnesses have no LiteParse runner that writes markdown, so the out
 (opendataloader overall 0.886). The olmOCR maths categories need a browser to render and give 0%
 for every tool, so they count as 0, as in the README.
 
-- olmOCR-bench: 3 table tests now pass, because group headers span their sub-columns
-  ("Unsentenced" next to "Total") and separate values become neighbours.
-- opendataloader-bench: one document gains (`01030000000200`: TEDS 0.445 to 0.478, the
-  header row is no longer mixed with the title). Two lose: `01030000000119` (see the known
-  limitations) and `01030000000150`, where `main` also cuts the "Competence Statement" row.
+- olmOCR-bench: 9 table tests now pass, for example because group headers span their
+  sub-columns ("Unsentenced" next to "Total"). Of the 2 table tests that fail only with this
+  PR, both outputs are wrong at the same place (`31d7e5e5…_pg162`: the test heading is a
+  section label; `f850354f…_pg5`: three tables share one grid). The 2 header tests that fail
+  look for the phrase "Kontrollierte Produktströme -" to be absent. Both outputs keep the
+  running header; `main` cuts the phrase into two cells, so the test does not find it.
+- opendataloader-bench: one document loses (`01030000000150`, where `main` also cuts the
+  "Competence Statement" row).
 
 **Speed:** on 240 random table and form pages, the total time goes up by about 1% (3.06 s to
 3.11 s; a `main` against `main` run gives +0.5%). That is about 0.15 ms on a 12 ms page. Most
@@ -173,8 +178,7 @@ output:
     label.
   - `dense_table_443` (tracked changes, 0.001 to 0): the header fold changes the row count that
     `merge_continuation_rows` uses, so it joins separate rows.
-  - opendataloader `01030000000119`: "Meiosis" starts 5pt left of a column line that the header
-    row does not draw, so the two column headers "Mitosis" and "Meiosis" merge.
+
 - **The issue layout.** The body under the framed header in the issue PDF is now in reading
   order, but it is one spanning cell. It does not become headings and paragraphs.
 

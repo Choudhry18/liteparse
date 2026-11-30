@@ -1,10 +1,10 @@
 # Issue 554: ruled table rows that span columns
 
 Work notes for https://github.com/run-llama/liteparse/issues/554.
-Branch: `fix/ruled-colspan-missing-vrule`, based on upstream `main` at `a684a4a` (v2.20.0).
-The code on the branch is **v20** (section 6 gives the history). v20 is v10 plus regression
-fixes and the title rule (12f). The v11 rule (6b) is reverted, because it fixed pages that
-`main` also parsed wrongly.
+Branch: `fix/ruled-colspan-rebase`, based on upstream `main` at `4730ebd`. The older branch
+`fix/ruled-colspan-missing-vrule` (based on `a684a4a`, v2.20.0) holds the history up to v20.
+The code on this branch is **r4**: v20 rebased onto upstream `main` `4730ebd`, plus the fixes
+from an independent review (section 5, "The rebase"). Section 6 gives the history.
 
 **Scope.** This branch fixes issue 554 and the regressions that the fix causes. Problems that
 `main` also has are for later pull requests (section 8), for example boxes above a table that
@@ -396,6 +396,63 @@ branch. The other 5 categories are the same. **opendataloader-bench (v20):** ove
 (Mitosis/Meiosis, real) and `01030000000150` (wrong on `main` too) lose. The scripts are
 `run_olm.sh`, `olm_convert.py` and `run_odl.sh` in this folder.
 
+### The rebase onto upstream `main` `4730ebd` (2026-11-30)
+
+Upstream is 73 commits ahead of `a684a4a`. Two changes overlap this branch:
+- `Block::MergedTable` (from `82090fe`): a table with explicit spans, rendered as HTML and
+  written to the JSON as kind `merged_table`. ParseBench reads `merged_table` as a table.
+- `table_fix.rs` (from #645 and #664): a clean-up pass on every table block. For a plain table,
+  it rebuilds the cells without spans, so it drops `covered`.
+
+**Integration.** `table_fix::fix_block` skips a table with covered cells. After
+`split_repeated_header_tables`, `merge_spanned_tables` (called from `stages.rs`) turns each such
+table into a `Block::MergedTable` and runs `fix_block` on it. Thus the repeated-header split
+still sees the column grid, and `table_fix`, the HTML output and the JSON use the upstream
+span code. The JSON kind of a table with spans is now `merged_table`.
+
+**Fixes after the rebase and the review** (`e818270`, `c9b2a2a`, `f43300f`):
+- **Overflow** (`OVERFLOW_GAP_EM`): a span that crosses a boundary, with another span of the
+  line in its columns after a gap of 1.5 font heights, makes no merge. This fixes
+  opendataloader `01030000000119` ("Mitosis" and "Meiosis") and review finding 2 (a label
+  beside its value).
+- **Joined runs:** two neighbouring words are separate cells when a column boundary falls in the
+  gap between them, one is a number that aligns with numbers of its column, and the other
+  aligns with a column value in at least 2 other rows ("118 KR603001", `dense_table_197`). Two
+  plain words do not count: a first try with any two words split running text ("Most Recent
+  Calendar Year") and lost 9.8 in summed page scores.
+- A lone currency sign belongs to the number after it (review finding 3).
+- Without word boxes, the words come from the character positions (review finding 3).
+- `is_group_label_row` does not accept a one-cell title row, so the repeated-header split does
+  not copy a title into the labels (review finding 1).
+- A merged group without text stays plain cells (review finding 5).
+- `run_filled_cells` counts covered cells as filled (review finding 6).
+
+**Results against the new `main`** (`results/compare_rebase_r4.txt`,
+`results/official_scores_rebase_r4.txt`):
+
+| Benchmark | new main | r4 | Change |
+|---|---|---|---|
+| ParseBench-2 overall | 0.4673 | 0.4716 | +0.0043 |
+| ParseBench-2 tables dimension | 0.3592 | 0.3767 | +0.0175 |
+| ParseBench-2 forms dimension | 0.7170 | 0.7241 | +0.0072 |
+| Held-out table pages, per page | | | +0.0149 [+0.0095, +0.0208], 119 better, 14 worse |
+| v1 table pages, per page | | | +0.0228 [+0.0151, +0.0313], 54 better, 3 worse |
+| olmOCR table tests passed | 536 / 1,022 | 543 / 1,022 | +7 (9 gained, 2 lost) |
+| olmOCR headers and footers | 427 / 760 | 425 / 760 | -2 |
+| opendataloader overall | 0.8867 | 0.8866 | -0.0001 |
+| opendataloader TEDS | 0.8230 | 0.8201 | -0.0029 (1 document, `01030000000150`) |
+
+The olmOCR tests that fail only on the branch:
+- `9530001…_page_1` header_01 and header_02: test artifact. Both outputs keep the running
+  header. `main` cuts the phrase "Kontrollierte Produktströme -" into two cells, so the test
+  does not find it.
+- `31d7e5e5…_pg162` table_02 and `f850354f…_pg5` table_07: neutral. On the new `main` the grid
+  of `31d7` has 5 columns (it had 9 on `a684a4a`), and the test heading is a section label. In
+  `f850354f`, three tables share one grid in both outputs.
+
+`underline/case-0208`: neutral. The branch gives headings in reading order where `main` gives a
+false table, but the heading output has no underline marks.
+
 ## 6. Version history
 
 - **v1.** This was the first merge rule. The density gate excused covered cells, and the JSON used
@@ -433,6 +490,8 @@ branch. The other 5 categories are the same. **opendataloader-bench (v20):** ove
 - **v18 to v20.** The title rule (12f). v18 moves every title out of the table, v19 keeps every
   title in it, and v20 decides from the geometry. v20 has the best score on all three
   benchmarks.
+- **r1 to r4.** The rebase onto `4730ebd` (r1), the review fixes (r2), and two corrections of the
+  joined-run rule (r3, r4). See section 5.
 
 ## 7. The issue PDFs on the branch
 
@@ -446,9 +505,12 @@ branch. The other 5 categories are the same. **opendataloader-bench (v20):** ove
 
 ### A. Before this pull request
 
-1. Done: v20 is commit `7e82a3f` on the fork.
-2a. Rebase onto upstream `main` (`4730ebd`, 73 commits ahead). Upstream adds `Block::MergedTable` and
-    `table_fix.rs`, which overlap this branch.
+1. Done: the rebase is on `fix/ruled-colspan-rebase` (section 5).
+2a. Squash the code commits into one or two before the pull request.
+2b. Review findings not done: 4 (only the top run of left-aligned rows is a caption), 7 (the two
+    header folds give different results for a group label), 8 (the bottom header row change also
+    applies to tables without merges; say so in the PR), 10 (quality: three definitions of
+    "group label", the long `finish` closure, no unit tests of the helpers).
 2. Drop the `notes:` commits from the branch.
 3. Get a code review of the v12 to v17 changes. No one other than the author has read them.
 4. Done: olmOCR-bench and opendataloader-bench ran (section 5).

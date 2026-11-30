@@ -57,3 +57,5 @@ forms/filled__us--44_N-600--p11__typed	scorer (branch reads better)
 layout/annotated__GBFR22-value-creation-model_p1	scorer (branch reads better)
 layout/markdown_block_layout__layout_0055_2005-q2-presentation_p21	scorer (branch reads better)
 dense_tables/dense_table_272	neutral
+underline/case-0208-5fd2c6a2edc6	neutral
+dense_tables/dense_table_197	real regression (fixed in r2)
