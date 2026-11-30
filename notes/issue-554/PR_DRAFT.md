@@ -60,46 +60,75 @@ Merges change what the header passes see. These rules keep the header correct:
   cover page inside a grid).
 - A line stays with the table only when a cell holds its source text. Before, a repeated word
   in a folded header could make a line below the table look taken, and the line was lost.
+- A row at the top of the table with one cell over all columns is a title, not a group label.
+  It stays out of the header fold, so it is not copied into each column label ("CANTEEN ROSTER
+  ... Tue 26th"). A caption runs along the table (60% of its width or more, or it starts at the
+  left edge), and it prints as a paragraph above the table. A short title in the middle stays in
+  the table as one header cell over all columns ("Average Annual Premium*").
 
-## Benchmark results (ParseBench-2)
+## Benchmark results
 
-The official ParseBench-2 score uses 6 dimensions. All 13 subsets ran with the same `main` and
-branch binaries:
+All runs use one `main` binary (the base of this branch, `a684a4a`) and one binary of this PR,
+with `--no-ocr`.
+
+| Benchmark | Score | main | this PR | Change |
+|---|---|---|---|---|
+| ParseBench-2 (4,317 pages) | Official overall | 0.4643 | 0.4687 | **+0.0044** |
+| olmOCR-bench (1,403 pages) | Table tests passed | 549 / 1,022 | 552 / 1,022 | **+3**, no new failures |
+| olmOCR-bench | The other 5 categories | | | the same |
+| opendataloader-bench (200 docs) | Overall | 0.8862 | 0.8860 | -0.0002 |
+| opendataloader-bench | Table structure (TEDS) | 0.8277 | 0.8251 | -0.0026 (3 docs change) |
+
+### ParseBench-2
 
 | Dimension | main | this PR | Change |
 |---|---|---|---|
-| Tables | 0.3587 | 0.3734 | +0.0147 |
-| Forms | 0.6856 | 0.6942 | +0.0086 |
-| Text | 0.5510 | 0.5515 | +0.0005 |
-| Layout | 0.4860 | 0.4862 | +0.0002 |
+| Tables | 0.3587 | 0.3762 | +0.0175 |
+| Forms | 0.7174 | 0.7256 | +0.0082 |
+| Text | 0.5509 | 0.5514 | +0.0005 |
+| Layout | 0.4860 | 0.4861 | +0.0001 |
 | Charts | 0.0107 | 0.0108 | +0.0001 |
 | Formatting | 0.6622 | 0.6623 | +0.0000 |
-| **Overall** | **0.4590** | **0.4631** | **+0.0040** |
+| **Overall** | **0.4643** | **0.4687** | **+0.0044** |
 
-The per-subset results follow. The score is `table_next` for tables and `forms_v2` for forms.
-The "all pages" columns are the official subset scores. For the 4 table subsets that are new in
-ParseBench-2, the change per page uses only the pages that are not also in ParseBench v1
-(1,239 pages). Each interval is a 95% bootstrap interval of the mean change per page.
+The score is `table_next` for tables and `forms_v2` for forms. The "all pages" columns are the
+official subset scores. For the 4 table subsets that are new in ParseBench-2, the change per
+page uses only the pages that are not also in ParseBench v1. Each interval is a 95% bootstrap
+interval of the mean change per page.
 
 | Subset | Pages | main, all pages | this PR, all pages | Change per page | Better / worse |
 |---|---|---|---|---|---|
-| `complex_table_headers` | 149 | 0.0538 | 0.0557 | | |
-| `financial_tables` | 319 | 0.2702 | 0.2838 | | |
-| `insurance_filing_tables` | 412 | 0.3546 | 0.3791 | | |
-| `dense_tables` | 373 | 0.4670 | 0.4705 | | |
-| The 4 subsets above, pages not in v1 | 1,239 | | | +0.0129 [+0.0075, +0.0186] | 108 / 24 |
-| `tables` (the ParseBench v1 pages) | 500 | 0.4310 | 0.4495 | +0.0186 [+0.0115, +0.0265] | 47 / 5 |
-| `forms` | 500 | 0.6601 | 0.6693 | +0.0092 [+0.0059, +0.0129] | 50 / 7 |
-| `fillable_forms` | 100 | 0.8640 | 0.8679 | +0.0039 [+0.0001, +0.0082] | 10 / 1 |
+| `complex_table_headers` | 149 | 0.0538 | 0.0558 | | |
+| `financial_tables` | 319 | 0.2702 | 0.2822 | | |
+| `insurance_filing_tables` | 412 | 0.3546 | 0.3834 | | |
+| `dense_tables` | 373 | 0.4670 | 0.4716 | | |
+| The 4 subsets above, pages not in v1 | 1,239 | | | +0.0143 [+0.0091, +0.0199] | 120 / 19 |
+| `tables` (the ParseBench v1 pages) | 500 | 0.4310 | 0.4541 | +0.0231 [+0.0155, +0.0319] | 55 / 2 |
+| `forms` | 500 | 0.6933 | 0.7023 | +0.0090 [+0.0055, +0.0130] | 49 / 6 |
+| `fillable_forms` | 100 | 0.8860 | 0.8893 | +0.0033 [+0.0011, +0.0060] | 11 / 0 |
 | `text`, `charts`, `layout`, `headings`, `strikeout`, `underline` | 1,943 | | | about 0 | |
 
 **Note:** the development used ParseBench-2 to find regressions. Thus these subsets are not a
-clean held-out test.
+clean held-out test. olmOCR-bench and opendataloader-bench were not used during development,
+except for the title rule, which came from the olmOCR-bench results.
 
-**Speed:** on 240 random table and form pages, the total time goes up by 1 to 2%: 3.06 s on
-`main`, 3.11 s with this PR. A `main` against `main` run gives +0.5%, so the real cost is about
-1%. That is about 0.15 ms on a 12 ms page. Most of it is the second build of a table that has
-a merge. Stress pages with 40,000 strokes take the same time.
+### olmOCR-bench and opendataloader-bench
+
+The upstream harnesses have no LiteParse runner that writes markdown, so the outputs come from
+`lit parse --format markdown --no-ocr`. The `main` results match the numbers in the README
+(opendataloader overall 0.886). The olmOCR maths categories need a browser to render and give 0%
+for every tool, so they count as 0, as in the README.
+
+- olmOCR-bench: 3 table tests now pass, because group headers span their sub-columns
+  ("Unsentenced" next to "Total") and separate values become neighbours.
+- opendataloader-bench: one document gains (`01030000000200`: TEDS 0.445 to 0.478, the
+  header row is no longer mixed with the title). Two lose: `01030000000119` (see the known
+  limitations) and `01030000000150`, where `main` also cuts the "Competence Statement" row.
+
+**Speed:** on 240 random table and form pages, the total time goes up by about 1% (3.06 s to
+3.11 s; a `main` against `main` run gives +0.5%). That is about 0.15 ms on a 12 ms page. Most
+of it is the second build of a table that has a merge. Stress pages with 40,000 strokes take
+the same time. This was measured before the title rule, which adds one pass over the top rows.
 
 ## Losses that come from the measurement
 
@@ -109,9 +138,10 @@ human-verified. For the ParseBench-2 subsets, the dataset gives review tags only
 subsets have no review tag. Of the table pages that score lower with this PR, 8 are
 `gt_draft` pages in `dense_tables`.
 
-We compared each page that scores lower with an image of the page. On most of these pages, this
-PR reads the page better or as well as `main`, and the score drop comes from how the scorer
-reads the output:
+We compared each ParseBench page that scores lower with an image of the page. Of the 33 pages,
+21 read better with this PR, 5 are neutral, 5 are wrong on `main` too, and 2 read worse (see
+the known limitations). On the 21 pages, the score drop comes from how the scorer reads the
+output:
 
 - **Side-by-side tables** (`dense_table_289`, `dense_table_290`: 0.93 to 0; `dense_table_041`).
   The page has three tax tables side by side. Both `main` and this PR give one wide table. The
@@ -126,8 +156,8 @@ reads the output:
 - **Whole cells read as extra values (forms).** A caption that is now one cell can hold printed
   text that the scorer reads as an invented value (REFUND on `740-2025__p3`, "( 7 )" on a
   Mexico form).
-- **Titles in the grid.** A table title inside the ruled grid becomes one spanning header row.
-  The data rows are the same (`SERFF_TX page706`, `test_page1`).
+- **Titles and captions** (`us--44_N-600--p11`, `GBFR22-value-creation-model_p1`). A caption now
+  prints whole above the table, and the cells are whole. The score goes down by 0.03.
 
 ## Known limitations
 
@@ -138,18 +168,23 @@ reads the output:
 - **Form grids that are wrong on `main` too.** On 8 form pages, `main` and this PR are both
   wrong at the same field, in different ways. For example, a span can cross a box edge that is
   not a grid boundary.
-- **Two pages read worse:**
-  - On `canada--37_ISP-1610--p1`, the ✓ moves away from "Yes".
-  - `dense_table_443` (tracked changes) goes from 0.001 to 0.
+- **Three pages read worse:**
+  - `sampo-2026-08-13_page1` (0.035 to 0): the slide title takes the cell of the Q3/2024 column
+    label.
+  - `dense_table_443` (tracked changes, 0.001 to 0): the header fold changes the row count that
+    `merge_continuation_rows` uses, so it joins separate rows.
+  - opendataloader `01030000000119`: "Meiosis" starts 5pt left of a column line that the header
+    row does not draw, so the two column headers "Mitosis" and "Meiosis" merge.
 - **The issue layout.** The body under the framed header in the issue PDF is now in reading
   order, but it is one spanning cell. It does not become headings and paragraphs.
 
 ## Tests
 
-- 12 synthetic-PDF tests in `crates/liteparse/tests/ruled_colspan.rs`. They cover four drawing
+- 14 synthetic-PDF tests in `crates/liteparse/tests/ruled_colspan.rs`. They cover four drawing
   styles of section rows, the issue frame, partial merges, header-only dividers, text runs
   across drawn rules, aligned numbers, repeated group headers, a merged note row under data
-  rows, and a header text run over narrow columns. Each new header test fails without its fix.
+  rows, a header text run over narrow columns, a caption over all columns, and a short title over
+  all columns. Each new header test fails without its fix.
 - `cargo fmt` is clean. `cargo clippy` gives no new warnings.
 - All other tests pass, except 3 tests that convert a `.doc` file. They need LibreOffice,
   and the test machine does not have it.

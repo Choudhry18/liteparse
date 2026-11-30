@@ -1,0 +1,109 @@
+diff --git a/crates/liteparse/src/markdown_layout/tables.rs b/crates/liteparse/src/markdown_layout/tables.rs
+index 876d48a..41b9ca1 100644
+--- a/crates/liteparse/src/markdown_layout/tables.rs
++++ b/crates/liteparse/src/markdown_layout/tables.rs
+@@ -4247,6 +4247,42 @@ impl CellGrid {
+         kept_row_heights
+     }
+ 
++    /// Remove the title rows at the top of the grid and return their text.
++    ///
++    /// A title row is one cell that spans all columns ("CANTEEN ROSTER FOR WEEK
++    /// COMMENCING ..."). Group labels divide the columns into groups, so a
++    /// cell over all columns is not a group label. Without this step, the
++    /// header fold puts the title into each column label. The title rows are
++    /// the run at the top of the grid before the first other row. Empty rows
++    /// in that run go too. A full-width row lower in the grid is a section
++    /// row, and it stays in the table. The step does nothing when fewer than
++    /// 2 rows stay below the titles. `row_heights` follows the kept rows.
++    fn take_title_rows(&mut self, row_heights: Vec<f32>) -> (Vec<Cell>, Vec<f32>) {
++        let n_rows = self.n_rows();
++        if self.n_cols() < 2 {
++            return (Vec::new(), row_heights);
++        }
++        let is_empty = |r: usize| !self.has_text[r].iter().any(|t| *t);
++        let is_title =
++            |r: usize| self.has_text[r][0] && self.text[r][1..].iter().all(|cell| cell.covered);
++        let mut end = 0;
++        let mut found = false;
++        while end < n_rows && (is_empty(end) || is_title(end)) {
++            found |= is_title(end);
++            end += 1;
++        }
++        if !found || n_rows - end < 2 {
++            return (Vec::new(), row_heights);
++        }
++        let titles: Vec<Cell> = (0..end)
++            .filter(|&r| is_title(r))
++            .map(|r| self.text[r][0].clone())
++            .collect();
++        let keep: Vec<bool> = (0..n_rows).map(|r| r >= end).collect();
++        self.retain_rows(&keep);
++        (titles, filter_by(row_heights, &keep))
++    }
++
+     /// Mirror `collapse_phantom_rows` on columns: some ruled tables draw
+     /// left/right borders as thin strip rects ~5pt wide, which become
+     /// phantom text-less columns. Drop a column iff it is both empty AND
+@@ -6016,6 +6052,15 @@ fn build_ruled_table_from(
+             if n_cols == 1 && n_rows < 3 {
+                 return None;
+             }
++            // Title rows at the top leave the grid. They print as paragraphs above
++            // the table. Only merged rows can be titles, so the build without
++            // merges keeps all its rows, the same as `main`.
++            let (titles, kept_row_heights) = grid.take_title_rows(kept_row_heights);
++            let n_rows = grid.n_rows();
++            if dbg && !titles.is_empty() {
++                let texts: Vec<&str> = titles.iter().map(|t| t.as_str()).collect();
++                eprintln!("[ruled]   title rows above the table: {texts:?}");
++            }
+ 
+             // Hand the collapsed grids back to plain locals for the header-detection
+             // stages below.
+@@ -6110,7 +6155,7 @@ fn build_ruled_table_from(
+                     start,
+                     end,
+                     body_start: start,
+-                    interstitials: Vec::new(),
++                    interstitials: titles,
+                     item_indices: Vec::new(),
+                     // A ruled table's region is the grid the generator actually drew.
+                     bbox: Some(bbox.clone()),
+diff --git a/crates/liteparse/tests/ruled_colspan.rs b/crates/liteparse/tests/ruled_colspan.rs
+index 7ce2a30..227d6d3 100644
+--- a/crates/liteparse/tests/ruled_colspan.rs
++++ b/crates/liteparse/tests/ruled_colspan.rs
+@@ -681,3 +681,32 @@ async fn folded_header_splits_a_text_run_that_holds_several_column_labels() {
+         "each column gets its own label:\n{md}"
+     );
+ }
++
++#[tokio::test]
++async fn title_row_over_all_columns_prints_above_the_table() {
++    // Row 0 is a title over all 5 columns, without interior rules. Row 1 is
++    // the column header. The title must not fold into each column label.
++    let rows = [
++        ["", "", "", "", ""],
++        ["Day", "Mon 25th", "Tue 26th", "Wed 27th", "Thu 28th"],
++        ["Morning", "A Smith", "B Jones", "C Brown", "D Green"],
++        ["Afternoon", "E White", "F Black", "G Gray", "H Blue"],
++    ];
++    let mut p = five_column_table(&rows, &[1, 2, 3]);
++    let title = "CANTEEN ROSTER FOR WEEK COMMENCING MONDAY 25TH OCTOBER";
++    p.text(120.0, row_y(0).0 + 15.0, title, false);
++
++    let result = parse(p).await;
++    let md = markdown(&result);
++    let at_title = md.find(title).expect("the title is in the output");
++    let at_table = md.find("<table>").or_else(|| md.find("| Day")).expect("a table");
++    assert!(at_title < at_table, "the title prints above the table:\n{md}");
++    assert!(
++        !md.contains("MONDAY 25TH OCTOBER Mon 25th") && !md.contains("OCTOBER Tue 26th"),
++        "the title does not fold into the column labels:\n{md}"
++    );
++    assert!(
++        md.contains("| Day | Mon 25th | Tue 26th | Wed 27th | Thu 28th |"),
++        "the day row is the column header:\n{md}"
++    );
++}

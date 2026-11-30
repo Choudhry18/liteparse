@@ -2,8 +2,9 @@
 
 Work notes for https://github.com/run-llama/liteparse/issues/554.
 Branch: `fix/ruled-colspan-missing-vrule`, based on upstream `main` at `a684a4a` (v2.20.0).
-The code on the branch is **v17** (section 6 gives the history). v17 is v10 plus regression
-fixes. The v11 rule (6b) is reverted, because it fixed pages that `main` also parsed wrongly.
+The code on the branch is **v20** (section 6 gives the history). v20 is v10 plus regression
+fixes and the title rule (12f). The v11 rule (6b) is reverted, because it fixed pages that
+`main` also parsed wrongly.
 
 **Scope.** This branch fixes issue 554 and the regressions that the fix causes. Problems that
 `main` also has are for later pull requests (section 8), for example boxes above a table that
@@ -109,6 +110,15 @@ crossing.
 12d. (v17) A row is a group-label row only when its height is at most 3 times the median row
     height (`GROUP_LABEL_MAX_HEIGHT`). A taller row holds a paragraph. Before, cover-page text
     in a grid was folded into each column header (`Kimco ... page11`).
+12f. (v20) **Title rows.** At the top of the grid, a row with one cell over all columns is a
+    title, not a group label (`take_title_rows`). Empty rows in that run go with it. It stays
+    out of the header passes, so the fold does not copy it into each column label. A caption
+    (the top line of its text covers at least 60% of the table width, or it starts within 5% of
+    the left edge) prints as a paragraph above the table. A short title in the middle stays in
+    the table as the header row, one cell over all columns. Nothing changes when fewer than 2
+    rows stay below the titles. `title_rows_option_a.patch` (always keep) and
+    `title_rows_option_b.patch` (always move out) are the two versions that this rule
+    combines. See section 5.
 12e. (v17) `lines_left_out` uses the source text items of the cells when they have them. A
     line stays with the table only when a cell holds one of its items. Before, a folded header
     that repeats "Premium" made a line below with the same word look taken, and the line was
@@ -351,6 +361,41 @@ The markdown changes on 206 pages outside the table subsets.
   before that row, the row prints as text, and the ✓ moves to the line "date of first request".
   This is out of scope for this pull request (section 8, item 12).
 
+### v18 to v20: the title rule, on all three benchmarks (2026-11-30)
+
+The `/tmp` cleanup deleted the data, so all benchmarks ran again with a new `main` binary
+(`a684a4a`). The ParseBench clone is newer, and its scorer gives `main` 0.4643 overall (before:
+0.4590). All three versions below use the same scorer. Files: `results/compare_v18.txt`,
+`compare_v19.txt`, `compare_v20.txt`, `official_scores_v20.txt`.
+
+| | main | v18 (B: move titles out) | v19 (A: keep titles) | **v20 (caption out, label kept)** |
+|---|---|---|---|---|
+| ParseBench-2 overall | 0.4643 | 0.4686 | 0.4686 | **0.4687** |
+| ParseBench-2 tables dimension | 0.3587 | 0.3753 | 0.3753 | **0.3762** |
+| ParseBench pages without a verdict | | 10 (largest -0.79) | 4 | 0 |
+| olmOCR table tests passed | 549 | 552 | 549 | **552** |
+| olmOCR tests that fail only on the branch | | 0 | 2 | **0** |
+| opendataloader TEDS | 0.8277 | 0.8251 | 0.8246 | **0.8251** |
+
+- B moves out the titles that the answer key keeps in the table (`SERFF_TX page1284`
+  "Average Annual Premium*", `pen-2026-08-12_page1`). A keeps the captions that olmOCR tests
+  expect outside the column header ("Table 14: Logistic regression ...").
+- v20 uses the geometry: a caption runs along the table, a header label is short and in the
+  middle. It measures the top line of the row, because `page1284` has the column labels in the
+  same ruled row as its title.
+
+**ParseBench-2, v20 against main:** overall +0.0044, tables +0.0175, forms +0.0082. Held-out
+table pages +0.0143 [+0.0091, +0.0199] (120 better, 19 worse); v1 table pages +0.0231 (55
+better, 2 worse). All 33 pages that score lower have a verdict in `verdicts.tsv`: 21 scorer, 5
+neutral, 5 `main` bugs, 2 real (`sampo`, `dense_table_443`). `canada--37_ISP-1610--p1` scores
+higher now.
+
+**olmOCR-bench (v20):** 552 of 1,022 table tests pass (`main` 549). No test fails only on the
+branch. The other 5 categories are the same. **opendataloader-bench (v20):** overall 0.8860
+(`main` 0.8862); TEDS 0.8251 (`main` 0.8277). `01030000000200` gains; `01030000000119`
+(Mitosis/Meiosis, real) and `01030000000150` (wrong on `main` too) lose. The scripts are
+`run_olm.sh`, `olm_convert.py` and `run_odl.sh` in this folder.
+
 ## 6. Version history
 
 - **v1.** This was the first merge rule. The density gate excused covered cells, and the JSON used
@@ -384,7 +429,10 @@ The markdown changes on 206 pages outside the table subsets.
   losses, but it gives up many gains (section 5). v11 does not cut rows from the table, so the
   affected rows read the same as on `main`.
 - **v12 to v17.** v11 is reverted. These versions fix regressions that the merges cause
-  (section 5). v17 has the best score.
+  (section 5).
+- **v18 to v20.** The title rule (12f). v18 moves every title out of the table, v19 keeps every
+  title in it, and v20 decides from the geometry. v20 has the best score on all three
+  benchmarks.
 
 ## 7. The issue PDFs on the branch
 
@@ -398,11 +446,10 @@ The markdown changes on 206 pages outside the table subsets.
 
 ### A. Before this pull request
 
-1. Done: v17 is commit `7967abe` on the fork. The `notes:` commits come after it.
+1. Commit v20 and push it. The fork has v17 (`7967abe`).
 2. Drop the `notes:` commits from the branch.
 3. Get a code review of the v12 to v17 changes. No one other than the author has read them.
-4. Optional: run olmOCR-bench and opendataloader-bench (`run_benchmarks.sh --liteparse-only`).
-   The project publishes all three benchmarks, and only ParseBench ran for this branch.
+4. Done: olmOCR-bench and opendataloader-bench ran (section 5).
 5. Optional: an independent check on documents that no version used. The v8 to v17 decisions
    used ParseBench-2, so it is not a clean held-out test.
 6. The PR text is in `PR_DRAFT.md`.
@@ -446,7 +493,11 @@ The markdown changes on 206 pages outside the table subsets.
 
 ### C. Pages that read worse on the branch (out of scope)
 
-12. **`canada--37_ISP-1610--p1`:** the table ends at a different row on the
+- **opendataloader `01030000000119`:** "Meiosis" starts 5pt left of a column line that the
+  header row does not draw, so the two column headers merge. A fix: no merge when the crossing
+  word is the start of a span that has separate text in the left cell on the same line.
+
+12. **`canada--37_ISP-1610--p1`** (scores higher than `main` in v20; the ✓ is not checked again): the table ends at a different row on the
     branch, and the ✓ leaves "Yes". The cause is not known yet.
 13. **`dense_table_443`** (0.001 to 0, tracked changes): see section 5. The header fold changes
     the row count that `merge_continuation_rows` uses, so it joins separate rows.

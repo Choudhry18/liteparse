@@ -1,0 +1,60 @@
+dimension        main   branch   change
+text           0.5509   0.5514  +0.0005
+formatting     0.6622   0.6623  +0.0000
+tables         0.3587   0.3753  +0.0166
+charts         0.0107   0.0108  +0.0001
+layout         0.4860   0.4861  +0.0001
+forms          0.7174   0.7256  +0.0082
+OVERALL        0.4643   0.4686  +0.0043
+
+tables, pages not in v1     1239 pages  +0.0137 [+0.0083, +0.0195]  better  118  worse  21
+tables, v1 pages             500 pages  +0.0220 [+0.0135, +0.0310]  better   54  worse   3
+forms                        500 pages  +0.0090 [+0.0053, +0.0130]  better   49  worse   6
+fillable_forms               100 pages  +0.0029 [+0.0006, +0.0057]  better   10  worse   1
+text                         508 pages  +0.0005 [-0.0001, +0.0014]  better    4  worse   2
+layout                       535 pages  +0.0001 [-0.0003, +0.0008]  better    2  worse   4
+charts                       568 pages  +0.0001 [+0.0000, +0.0002]  better    2  worse   0
+headings                     100 pages  +0.0000 [+0.0000, +0.0000]  better    0  worse   0
+strikeout                    128 pages  +0.0000 [+0.0000, +0.0000]  better    0  worse   0
+underline                    125 pages  +0.0000 [+0.0000, +0.0000]  better    0  worse   0
+
+pages that score lower on the branch, with the checked verdict:
+   -0.929  0.929 -> 0.000  scorer (branch reads better)  dense_tables/dense_table_289
+   -0.929  0.929 -> 0.000  scorer (branch reads better)  dense_tables/dense_table_290
+   -0.790  0.790 -> 0.000  NOT CHECKED                   tables/SERFF_TX_random_pages 1_page1284
+   -0.617  0.756 -> 0.139  main bug (box above table)    insurance_filing_tables/1fea2f2540c835bf_p1
+   -0.401  0.499 -> 0.098  scorer (branch reads better)  dense_tables/dense_table_041
+   -0.376  0.488 -> 0.112  NOT CHECKED                   financial_tables/pen-2026-08-12_page1
+   -0.273  0.419 -> 0.146  scorer (branch reads better)  dense_tables/dense_table_304
+   -0.241  0.369 -> 0.128  scorer (branch reads better)  dense_tables/dense_table_344
+   -0.240  0.240 -> 0.000  scorer (branch reads better)  financial_tables/currency-2026-08-13_page1
+   -0.150  0.490 -> 0.340  scorer (branch reads better)  insurance_filing_tables/64a4c79de95f6871_p8
+   -0.140  0.890 -> 0.750  neutral                       tables/1 timetable (1)_page27
+   -0.130  0.544 -> 0.414  scorer (branch reads better)  insurance_filing_tables/fa15a92da8391dd8_p26
+   -0.118  0.618 -> 0.500  scorer (branch reads better)  forms/filled__ireland--02_Form12--p7__typed
+   -0.107  0.815 -> 0.708  NOT CHECKED                   insurance_filing_tables/c48887f5bb895ac2_p8
+   -0.081  0.664 -> 0.583  scorer (branch reads better)  forms/filled__uk--30_SF200--p16__typed
+   -0.080  0.260 -> 0.180  scorer (branch reads better)  complex_table_headers/complex_header_084
+   -0.067  0.815 -> 0.747  scorer (branch reads better)  dense_tables/dense_table_246
+   -0.058  0.828 -> 0.770  scorer (branch reads better)  dense_tables/dense_table_233
+   -0.050  1.000 -> 0.950  scorer (branch reads better)  dense_tables/dense_table_313
+   -0.050  0.660 -> 0.610  neutral                       insurance_filing_tables/51abb0b9601cd8df_p9
+   -0.047  0.495 -> 0.448  main bug (form grid)          text/text_dense__livingWord
+   -0.045  0.975 -> 0.930  main bug (form grid)          forms/filled__uk--20_PA1P--p1__typed
+   -0.035  0.035 -> 0.000  real regression (small)       financial_tables/sampo-2026-08-13_page1
+   -0.030  0.920 -> 0.890  NOT CHECKED                   forms/filled__canada--43_ESDC-EMP5575--p1__typed
+   -0.029  0.735 -> 0.705  NOT CHECKED                   layout/annotated__GBFR22-value-creation-model_p1
+   -0.029  0.685 -> 0.655  NOT CHECKED                   forms/filled__us--44_N-600--p11__typed
+   -0.025  0.580 -> 0.555  neutral                       layout/annotated__clinical-trial-results-ebc_p3
+   -0.025  0.455 -> 0.430  NOT CHECKED                   layout/markdown_block_layout__layout_0055_2005-q2-presentation_p21
+   -0.023  0.850 -> 0.827  NOT CHECKED                   fillable_forms/Income-Estimation-Tool__p1
+   -0.020  0.550 -> 0.530  main bug (form grid)          forms/filled__canada--30_ISP-1002--p3__typed
+   -0.018  0.178 -> 0.160  scorer (branch reads better)  layout/annotated__integrated-annual-report-2023-24_p32
+   -0.017  0.460 -> 0.443  scorer (branch reads better)  insurance_filing_tables/2c5871845c5862a8_p2
+   -0.015  0.255 -> 0.240  scorer (branch reads better)  tables/SERFF_CA_random_pages 1_page844
+   -0.014  0.714 -> 0.700  scorer (branch reads better)  text/text_multicolumns__lotofcol
+   -0.006  0.006 -> 0.000  NOT CHECKED                   financial_tables/r-2026-08-12_page3
+   -0.001  0.001 -> 0.000  real regression               dense_tables/dense_table_443
+   -0.001  0.302 -> 0.301  NOT CHECKED                   dense_tables/dense_table_272
+
+summary of the losses by verdict: {'scorer (branch reads better)': 18, 'NOT CHECKED': 10, 'main bug (box above table)': 1, 'neutral': 3, 'main bug (form grid)': 3, 'real regression (small)': 1, 'real regression': 1}
