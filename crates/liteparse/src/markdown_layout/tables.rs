@@ -351,6 +351,11 @@ pub(super) struct TableRun {
     /// Source items of a `GridFallback` run (the lines it renders). A
     /// `Table` run's items are on its cells.
     pub(super) item_indices: Vec<usize>,
+    /// For a ruled table with merged cells: the filled-cell count of the build
+    /// without merges. `merge_table_runs` compares runs with this count, so
+    /// that the merges do not change which detector wins, the same as on
+    /// `main`. `None` for every other run.
+    pub(super) filled_without_merges: Option<usize>,
 }
 
 /// Union of the boxes of `lines[start..end]` — the region a table run covers
@@ -920,6 +925,10 @@ fn is_alpha_dominant(text: &str) -> bool {
     letters > digits
 }
 
+/// A table run that keeps less than this share of the text of its lines reads
+/// as text. See `run_text_kept`.
+pub(super) const TABLE_MIN_TEXT_KEPT: f32 = 0.7;
+
 /// Share of the non-space characters of the lines a run spans that its cells
 /// and interstitials carry, or `None` for a run that is not a pipe table. The
 /// classifier skips the whole span, so whatever the table leaves out is
@@ -1245,6 +1254,7 @@ fn finalize_table_run(
         },
         interstitials,
         item_indices: Vec::new(),
+        filled_without_merges: None,
     })
 }
 
@@ -1781,6 +1791,7 @@ fn try_detect_table(lines: &[ProjectedLine], start_idx: usize, floor: usize) -> 
             block: Block::GridFallback { lines: raw },
             interstitials: Vec::new(),
             item_indices,
+            filled_without_merges: None,
         });
     }
 
@@ -2606,6 +2617,7 @@ fn try_detect_description_list(lines: &[ProjectedLine], start_idx: usize) -> Opt
         },
         interstitials: Vec::new(),
         item_indices: Vec::new(),
+        filled_without_merges: None,
     })
 }
 
@@ -3318,6 +3330,7 @@ fn build_union_table(
         item_indices: Vec::new(),
         bbox: lines_bbox(lines, start, window_end),
         block: Block::Table { header, rows },
+        filled_without_merges: None,
     })
 }
 
@@ -3648,6 +3661,7 @@ fn try_merge_pair(a: &TableRun, b: &TableRun, lines: &[ProjectedLine]) -> Option
                 .cloned()
                 .collect(),
             item_indices: Vec::new(),
+            filled_without_merges: None,
         });
     }
 
@@ -3725,6 +3739,7 @@ fn try_merge_pair(a: &TableRun, b: &TableRun, lines: &[ProjectedLine]) -> Option
                 .cloned()
                 .collect(),
             item_indices: Vec::new(),
+            filled_without_merges: None,
         });
     }
 
@@ -6413,6 +6428,7 @@ fn build_ruled_table_from(
                         header,
                         rows: body_rows,
                     },
+                    filled_without_merges: None,
                 },
                 consumed_indices,
                 straddle_frac,
@@ -6422,7 +6438,22 @@ fn build_ruled_table_from(
         return finish(&merged, true);
     }
     let unmerged = finish(&[], true)?;
-    finish(&merged, false).or(Some(unmerged))
+    // The classifier drops a ruled table whose cells read as running prose
+    // (`table_block_is_prose`), or that keeps less than `TABLE_MIN_TEXT_KEPT`
+    // of the text of its lines (`run_text_kept`). Both tests read the cells
+    // without merges, the same as on `main`: a merged cell keeps the whole
+    // text of a row, so it can hide prose and keep a grid that `main` reads
+    // as text.
+    let dropped = super::classify::table_block_is_prose(&unmerged.0.block)
+        || run_text_kept(&unmerged.0, lines).is_some_and(|kept| kept < TABLE_MIN_TEXT_KEPT);
+    if dropped {
+        return Some(unmerged);
+    }
+    let filled = run_filled_cells(&unmerged.0);
+    Some(finish(&merged, false).map_or(unmerged, |mut run| {
+        run.0.filled_without_merges = Some(filled);
+        run
+    }))
 }
 
 /// Single-link cluster a sorted Vec of boundary coordinates, replacing each
@@ -6906,20 +6937,7 @@ pub(super) fn detect_ruled_tables_global(
 fn run_filled_cells(run: &TableRun) -> usize {
     match &run.block {
         Block::Table { header, rows } => {
-            // A covered cell counts as filled when its group holds text, so a
-            // spanning row counts the same as on `main`, where its text filled
-            // each column.
-            let filled = |row: &[Cell]| {
-                let mut head_filled = false;
-                row.iter()
-                    .filter(|c| {
-                        if !c.covered {
-                            head_filled = !c.text.trim().is_empty();
-                        }
-                        head_filled
-                    })
-                    .count()
-            };
+            let filled = |row: &[Cell]| row.iter().filter(|c| !c.text.trim().is_empty()).count();
             let header_filled = header.as_deref().map(filled).unwrap_or(0);
             let body_filled: usize = rows.iter().map(|r| filled(r)).sum();
             header_filled + body_filled
@@ -6960,7 +6978,9 @@ pub(super) fn merge_table_runs(
         // substantially more filled cells, the ruled run is most likely
         // a decorative grid (page chrome, title banner) wrapping the real
         // table the borderless detector already found.
-        let ruled_density = run_filled_cells(&r);
+        let ruled_density = r
+            .filled_without_merges
+            .unwrap_or_else(|| run_filled_cells(&r));
         let beaten_by_density = borderless.iter().any(|b| {
             let overlaps = !(b.end <= r.start || b.start >= r.end);
             if !overlaps {
@@ -8809,6 +8829,7 @@ mod tests {
                 header: None,
                 rows: vec![vec!["ruled".into()]],
             },
+            filled_without_merges: None,
         }];
         let borderless = vec![TableRun {
             interstitials: Vec::new(),
@@ -8820,6 +8841,7 @@ mod tests {
             block: Block::GridFallback {
                 lines: vec!["bl".into()],
             },
+            filled_without_merges: None,
         }];
         let merged = merge_table_runs(ruled, borderless);
         assert_eq!(merged.len(), 1);
@@ -8875,6 +8897,7 @@ mod tests {
                 header: Some(vec!["A".into(), "B".into(), "C".into()]),
                 rows: vec![vec!["1".into(), "2".into(), "3".into()]],
             },
+            filled_without_merges: None,
         };
         let b = TableRun {
             interstitials: Vec::new(),
@@ -8891,6 +8914,7 @@ mod tests {
                     vec!["m".into(), "n".into(), "o".into()],
                 ],
             },
+            filled_without_merges: None,
         };
         let merged = merge_consecutive_table_runs(vec![a, b], &lines);
         assert_eq!(merged.len(), 1, "expected single merged run");
@@ -8932,6 +8956,7 @@ mod tests {
                     vec!["(pct)".into(), "(pct)".into(), "(pct)".into()],
                 ],
             },
+            filled_without_merges: None,
         };
         let b = TableRun {
             interstitials: Vec::new(),
@@ -8948,6 +8973,7 @@ mod tests {
                     vec!["YR".into(), "12".into(), "22".into(), "32".into()],
                 ],
             },
+            filled_without_merges: None,
         };
         let merged = merge_consecutive_table_runs(vec![a, b], &lines);
         assert_eq!(merged.len(), 1);
@@ -8987,6 +9013,7 @@ mod tests {
                 header: Some(vec!["A".into(), "B".into(), "C".into()]),
                 rows: vec![vec!["1".into(), "2".into(), "3".into()]],
             },
+            filled_without_merges: None,
         };
         let b = TableRun {
             interstitials: Vec::new(),
@@ -9002,6 +9029,7 @@ mod tests {
                     vec!["p".into(), "q".into(), "r".into()],
                 ],
             },
+            filled_without_merges: None,
         };
         let merged = merge_consecutive_table_runs(vec![a, b], &lines);
         assert_eq!(merged.len(), 2, "distant runs should not merge");
@@ -9028,6 +9056,7 @@ mod tests {
                     .map(|_| vec!["a".into(), "b".into(), "c".into()])
                     .collect(),
             },
+            filled_without_merges: None,
         };
         let b = TableRun {
             interstitials: Vec::new(),
@@ -9042,6 +9071,7 @@ mod tests {
                     .map(|_| vec!["1".into(), "2".into(), "3".into(), "4".into()])
                     .collect(),
             },
+            filled_without_merges: None,
         };
         let merged = merge_consecutive_table_runs(vec![a, b], &lines);
         assert_eq!(merged.len(), 2, "large prior run should not be absorbed");
@@ -9091,6 +9121,7 @@ mod tests {
                     vec!["x".into(), "y".into(), "z".into()],
                 ],
             },
+            filled_without_merges: None,
         };
         let b = TableRun {
             interstitials: Vec::new(),
@@ -9106,6 +9137,7 @@ mod tests {
                     vec!["1".into(), "2".into(), "3".into(), "4".into(), "5".into()],
                 ],
             },
+            filled_without_merges: None,
         };
         let merged = merge_consecutive_table_runs(vec![a, b], &lines);
         assert_eq!(merged.len(), 2, "2-col difference should not merge");
@@ -9132,6 +9164,7 @@ mod tests {
                     vec!["a".into(), "b".into(), "c".into()],
                 ],
             },
+            filled_without_merges: None,
         };
         let b = TableRun {
             interstitials: Vec::new(),
@@ -9143,6 +9176,7 @@ mod tests {
             block: Block::GridFallback {
                 lines: vec!["fallback".into()],
             },
+            filled_without_merges: None,
         };
         let merged = merge_consecutive_table_runs(vec![a, b], &lines);
         assert_eq!(merged.len(), 2, "grid fallback should not be merged");
@@ -9179,6 +9213,7 @@ mod tests {
                 header: Some(vec!["A".into(), "B".into(), "C".into()]),
                 rows: vec![vec!["1".into(), "2".into(), "3".into()]],
             },
+            filled_without_merges: None,
         };
         let b = TableRun {
             interstitials: Vec::new(),
@@ -9194,6 +9229,7 @@ mod tests {
                     vec!["p".into(), "q".into(), "r".into()],
                 ],
             },
+            filled_without_merges: None,
         };
         let merged = merge_consecutive_table_runs(vec![a, b], &lines);
         assert_eq!(merged.len(), 2, "multi-cell interstitial should not merge");
@@ -9226,6 +9262,7 @@ mod tests {
                     vec!["(pct)".into(), "(pct)".into(), "(pct)".into()],
                 ],
             },
+            filled_without_merges: None,
         };
         let b = TableRun {
             interstitials: Vec::new(),
@@ -9242,6 +9279,7 @@ mod tests {
                     vec!["YR".into(), "12".into(), "22".into(), "32".into()],
                 ],
             },
+            filled_without_merges: None,
         };
         let merged = merge_consecutive_table_runs(vec![a, b], &lines);
         assert_eq!(merged.len(), 1);
@@ -9582,6 +9620,7 @@ mod tests {
             bbox: None,
             item_indices: Vec::new(),
             block: Block::Table { header: None, rows },
+            filled_without_merges: None,
         };
         let whole = run(vec![
             vec!["Model".into(), "Capacity".into()],
@@ -9613,6 +9652,7 @@ mod tests {
                 header: Some(vec!["Model".into(), "Order No.".into()]),
                 rows: vec![vec!["50D".into(), "659249".into()]],
             },
+            filled_without_merges: None,
         };
         assert_eq!(lines_left_out(&run, &lines), vec![2]);
     }

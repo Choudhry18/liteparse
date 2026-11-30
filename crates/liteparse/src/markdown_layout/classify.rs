@@ -900,7 +900,10 @@ fn classify_region(
     // the cells, so such a run is read as text: every value kept, no grid.
     let (table_runs, vetoed): (Vec<_>, Vec<_>) = merge_table_runs(ruled_runs, borderless_runs)
         .into_iter()
-        .filter(|run| super::tables::run_text_kept(run, lines).is_none_or(|kept| kept >= 0.7))
+        .filter(|run| {
+            super::tables::run_text_kept(run, lines)
+                .is_none_or(|kept| kept >= super::tables::TABLE_MIN_TEXT_KEPT)
+        })
         .partition(|run| {
             heuristic != HeuristicTables::Smart
                 || !model_vetoes_table(page, &lines[run.start..run.end])
@@ -2743,7 +2746,7 @@ enum HeuristicTables {
 /// text runs on down each column (a cell that doesn't end a sentence over one that
 /// starts lowercase). The same test as `table_model::Grid::is_prose`; the borderless
 /// detector's false tables on multi-column reports look like this, real tables don't.
-fn table_block_is_prose(block: &Block) -> bool {
+pub(super) fn table_block_is_prose(block: &Block) -> bool {
     let grid: Vec<Vec<&str>> = match block {
         Block::Table { header, rows } => header
             .iter()
