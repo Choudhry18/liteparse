@@ -681,3 +681,56 @@ async fn folded_header_splits_a_text_run_that_holds_several_column_labels() {
         "each column gets its own label:\n{md}"
     );
 }
+
+/// A 5-column roster with a title row over all columns. Row 0 has no
+/// interior rules. Row 1 is the column header.
+fn roster_with_title(title: &str, title_x: f32) -> Page {
+    let rows = [
+        ["", "", "", "", ""],
+        ["Day", "Mon 25th", "Tue 26th", "Wed 27th", "Thu 28th"],
+        ["Morning", "A Smith", "B Jones", "C Brown", "D Green"],
+        ["Afternoon", "E White", "F Black", "G Gray", "H Blue"],
+    ];
+    let mut p = five_column_table(&rows, &[1, 2, 3]);
+    p.text(title_x, row_y(0).0 + 15.0, title, false);
+    p
+}
+
+#[tokio::test]
+async fn caption_over_all_columns_prints_above_the_table() {
+    // The caption covers most of the table width.
+    let title = "CANTEEN ROSTER FOR WEEK COMMENCING MONDAY 25TH OCTOBER";
+    let result = parse(roster_with_title(title, 120.0)).await;
+    let md = markdown(&result);
+    let at_title = md.find(title).expect("the caption is in the output");
+    let at_table = md
+        .find("| Day")
+        .or_else(|| md.find("<table>"))
+        .expect("a table");
+    assert!(
+        at_title < at_table,
+        "the caption prints above the table:\n{md}"
+    );
+    assert!(
+        md.contains("| Day | Mon 25th | Tue 26th | Wed 27th | Thu 28th |"),
+        "the day row is the column header:\n{md}"
+    );
+}
+
+#[tokio::test]
+async fn short_title_over_all_columns_stays_a_header_cell() {
+    // A short label in the middle of the row is a header over the table. It
+    // crosses the rule position at x = 250, so the row merges. The label
+    // stays in the table as one cell, and it does not fold into the labels.
+    let title = "Weekly Roster";
+    let result = parse(roster_with_title(title, 225.0)).await;
+    let md = markdown(&result);
+    assert!(
+        md.contains(&format!("<th colspan=\"5\">{title}</th>")),
+        "the label is one header cell over the table:\n{md}"
+    );
+    assert!(
+        md.contains("<td>Day</td>\n<td>Mon 25th</td>\n<td>Tue 26th</td>"),
+        "the day row keeps its own cells:\n{md}"
+    );
+}

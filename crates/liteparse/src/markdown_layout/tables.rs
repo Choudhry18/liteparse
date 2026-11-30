@@ -4104,6 +4104,9 @@ struct CellGrid {
     /// sides. See `colspan_mask`. The header fold gives the group's label to
     /// each column of the group.
     ruled_group: Vec<Vec<bool>>,
+    /// Per-row x-range of the top line of text, from `colspan_mask`. `None` in the build
+    /// without merges. See `take_title_rows`.
+    text_extent: Vec<Option<(f32, f32)>>,
     /// Fraction of raw spans that cross an interior column boundary. Recorded
     /// so `build_ruled_table` can tell whether dropping short vertical rules
     /// actually stopped the grid cutting through text.
@@ -4143,6 +4146,7 @@ impl CellGrid {
             row_alpha_spanner: vec![false; n_rows],
             spanned: vec![vec![false; n_cols]; n_rows],
             ruled_group: vec![vec![false; n_cols]; n_rows],
+            text_extent: vec![None; n_rows],
             straddle_frac: 0.0,
         }
     }
@@ -4178,6 +4182,7 @@ impl CellGrid {
         self.row_alpha_spanner = filter_by(std::mem::take(&mut self.row_alpha_spanner), keep);
         self.spanned = filter_by(std::mem::take(&mut self.spanned), keep);
         self.ruled_group = filter_by(std::mem::take(&mut self.ruled_group), keep);
+        self.text_extent = filter_by(std::mem::take(&mut self.text_extent), keep);
     }
 
     /// Keep only columns `c` where `keep[c]`; the per-cell layers filter, the
@@ -4245,6 +4250,65 @@ impl CellGrid {
             .collect();
         self.retain_rows(&keep);
         kept_row_heights
+    }
+
+    /// Remove the title rows at the top of the grid and return them.
+    ///
+    /// A title row is one cell that spans all columns ("CANTEEN ROSTER FOR WEEK
+    /// COMMENCING ..."). Group labels divide the columns into groups, so a
+    /// cell over all columns is not a group label. Without this step, the
+    /// header fold puts the title into each column label. The title rows are
+    /// the run at the top of the grid before the first other row. Empty rows
+    /// in that run go too. A full-width row lower in the grid is a section
+    /// row, and it stays where it is. The step does nothing when fewer than
+    /// 2 rows stay below the titles. `row_heights` follows the kept rows.
+    ///
+    /// Each title comes back with a flag: `true` for a caption. A caption runs
+    /// along the table: its text covers at least `CAPTION_MIN_WIDTH` of the
+    /// width between `left` and `right`, or it starts at the left edge
+    /// ("Table 14: Logistic regression analysis ..."). A short title in the
+    /// middle is a header label over the table ("Average Annual Premium*").
+    fn take_title_rows(
+        &mut self,
+        row_heights: Vec<f32>,
+        left: f32,
+        right: f32,
+    ) -> (Vec<(Vec<Cell>, bool)>, Vec<f32>) {
+        let n_rows = self.n_rows();
+        if self.n_cols() < 2 {
+            return (Vec::new(), row_heights);
+        }
+        let is_empty = |r: usize| !self.has_text[r].iter().any(|t| *t);
+        let is_title =
+            |r: usize| self.has_text[r][0] && self.text[r][1..].iter().all(|cell| cell.covered);
+        let mut end = 0;
+        let mut found = false;
+        while end < n_rows && (is_empty(end) || is_title(end)) {
+            found |= is_title(end);
+            end += 1;
+        }
+        if !found || n_rows - end < 2 {
+            return (Vec::new(), row_heights);
+        }
+        let titles: Vec<(Vec<Cell>, bool)> = (0..end)
+            .filter(|&r| is_title(r))
+            .map(|r| (self.text[r].clone(), self.is_caption(r, left, right)))
+            .collect();
+        let keep: Vec<bool> = (0..n_rows).map(|r| r >= end).collect();
+        self.retain_rows(&keep);
+        (titles, filter_by(row_heights, &keep))
+    }
+
+    /// See `take_title_rows`. Without a text range, a title is a caption when
+    /// its text reaches the first column.
+    fn is_caption(&self, r: usize, left: f32, right: f32) -> bool {
+        let width = (right - left).max(1.0);
+        match self.text_extent[r] {
+            Some((x0, x1)) => {
+                x1 - x0 >= CAPTION_MIN_WIDTH * width || x0 - left <= CAPTION_LEFT_EDGE * width
+            }
+            None => !self.repl[r][0].as_str().trim().is_empty(),
+        }
     }
 
     /// Mirror `collapse_phantom_rows` on columns: some ruled tables draw
@@ -4554,7 +4618,8 @@ fn text_flows_across(span: &TextItem, boundary: f32) -> bool {
 /// whose text ends before the last column still spans the full width, but
 /// the growth never joins two cells that hold text.
 ///
-/// The second result marks the cells of each merged group that has a drawn
+/// The result also gives the x-range of the top line of text in each row, and
+/// it marks the cells of each merged group that has a drawn
 /// rule (or the grid edge) on its left and on its right, and that does not
 /// span all columns. The rules of such a group show the columns that its
 /// label is for ("Six Liability PMF's" over 4 columns).
@@ -4564,14 +4629,18 @@ fn colspan_mask(
     xs: &[f32],
     ys: &[f32],
     dbg: bool,
-) -> (Vec<Vec<bool>>, Vec<Vec<bool>>) {
+) -> ColspanMask {
     const STRADDLE_MARGIN_PT: f32 = 3.0;
     let n_rows = ys.len() - 1;
     let n_cols = xs.len() - 1;
     let mut mask = vec![vec![false; n_cols]; n_rows];
     let mut ruled_group = vec![vec![false; n_cols]; n_rows];
     if n_cols < 2 {
-        return (mask, ruled_group);
+        return ColspanMask {
+            joins: mask,
+            ruled_group,
+            extent: vec![None; n_rows],
+        };
     }
     // The words of each row, for the numeric glue guard below.
     let mut row_words: Vec<Vec<RowWord>> = vec![Vec::new(); n_rows];
@@ -4636,10 +4705,28 @@ fn colspan_mask(
             }
         }
     }
+    // The x-range of the top line of text in each row.
+    let extent: Vec<Option<(f32, f32)>> = row_words
+        .iter()
+        .map(|words| {
+            let top = words
+                .iter()
+                .map(|w| w.line)
+                .min_by(|&a, &b| lines[a].bbox.y.total_cmp(&lines[b].bbox.y))?;
+            let on_top = || words.iter().filter(move |w| w.line == top);
+            let x0 = on_top().map(|w| w.x0).reduce(f32::min)?;
+            let x1 = on_top().map(|w| w.x1).reduce(f32::max)?;
+            Some((x0, x1))
+        })
+        .collect();
     // Most grids have no text that crosses a boundary. Stop before the rule
     // lookup, because `raw_vs` holds every vertical stroke on the page.
     if !crosses.iter().flatten().any(|c| *c) {
-        return (mask, ruled_group);
+        return ColspanMask {
+            joins: mask,
+            ruled_group,
+            extent,
+        };
     }
     // Put each vertical segment in the bucket of its nearest interior
     // boundary, in one pass. Segments outside the grid's height are skipped.
@@ -4720,7 +4807,22 @@ fn colspan_mask(
             );
         }
     }
-    (mask, ruled_group)
+    ColspanMask {
+        joins: mask,
+        ruled_group,
+        extent,
+    }
+}
+
+/// The result of `colspan_mask`.
+struct ColspanMask {
+    /// `joins[r][c]` is true when column `c` joins column `c - 1` in row `r`.
+    joins: Vec<Vec<bool>>,
+    /// The cells of each merged group with a drawn rule (or the grid edge) on
+    /// both sides, that does not span all columns.
+    ruled_group: Vec<Vec<bool>>,
+    /// The x-range of the top line of text in each row.
+    extent: Vec<Option<(f32, f32)>>,
 }
 
 /// One word of a grid row, for the numeric glue guard.
@@ -5217,6 +5319,14 @@ struct HeaderLayout {
 
 /// See `HeaderLayout::group_label`.
 const GROUP_LABEL_MAX_HEIGHT: f32 = 3.0;
+
+/// A title is a caption when its text covers at least this part of the table
+/// width. See `CellGrid::take_title_rows`.
+const CAPTION_MIN_WIDTH: f32 = 0.6;
+
+/// A title is a caption when its text starts within this part of the table
+/// width from the left edge.
+const CAPTION_LEFT_EDGE: f32 = 0.05;
 
 impl HeaderLayout {
     fn new(cells: &[Vec<Cell>], has_text: &[Vec<bool>], row_heights: &[f32]) -> Self {
@@ -5977,7 +6087,11 @@ fn build_ruled_table_from(
     // Assign text to cells, then reject if no lines landed inside the grid or
     // too many spans straddle interior column boundaries (decorative box, not
     // a table).
-    let (merged, ruled_group) = colspan_mask(raw_vs, lines, &xs, &ys, dbg);
+    let ColspanMask {
+        joins: merged,
+        ruled_group,
+        extent: text_extent,
+    } = colspan_mask(raw_vs, lines, &xs, &ys, dbg);
     // The merges must not change which grids become tables. The build
     // without merges decides that, the same as before `colspan_mask`
     // existed. The merges only change how an accepted table reads, so the
@@ -5989,6 +6103,7 @@ fn build_ruled_table_from(
                 assign_cells(lines, &xs, &ys, merged, pass == RuledPass::Global, dbg)?;
             if !merged.is_empty() {
                 grid.ruled_group = ruled_group.clone();
+                grid.text_extent = text_extent.clone();
             }
             let straddle_frac = grid.straddle_frac;
             grid.spanned = rowspan_mask(hs, h_indices, vs, v_kept, &xs, &ys);
@@ -6016,6 +6131,25 @@ fn build_ruled_table_from(
             if n_cols == 1 && n_rows < 3 {
                 return None;
             }
+            // Title rows at the top stay out of the header passes, so that the
+            // fold does not copy a title into each column label. A caption prints
+            // as a paragraph above the table. A header label comes back as the
+            // first row of the table below. Only merged rows can be titles, so the
+            // build without merges keeps all its rows, the same as `main`.
+            let (titles, kept_row_heights) =
+                grid.take_title_rows(kept_row_heights, xs[0], xs[xs.len() - 1]);
+            let n_rows = grid.n_rows();
+            if dbg && !titles.is_empty() {
+                let texts: Vec<(&str, bool)> =
+                    titles.iter().map(|(t, c)| (t[0].as_str(), *c)).collect();
+                eprintln!("[ruled]   title rows (text, caption): {texts:?}");
+            }
+            let (captions, titles): (Vec<_>, Vec<_>) = titles.into_iter().partition(|(_, c)| *c);
+            let captions: Vec<Cell> = captions
+                .into_iter()
+                .map(|(row, _)| row[0].clone())
+                .collect();
+            let titles: Vec<Vec<Cell>> = titles.into_iter().map(|(row, _)| row).collect();
 
             // Hand the collapsed grids back to plain locals for the header-detection
             // stages below.
@@ -6027,6 +6161,7 @@ fn build_ruled_table_from(
                 row_alpha_spanner,
                 spanned,
                 ruled_group,
+                text_extent: _,
                 straddle_frac: _,
             } = grid;
 
@@ -6100,6 +6235,17 @@ fn build_ruled_table_from(
             if body_rows.is_empty() {
                 return None;
             }
+            // The first title row becomes the header row. The other title rows
+            // and the column header follow it as the first body rows.
+            let (header, body_rows) = match titles.split_first() {
+                Some((first, rest)) => {
+                    let mut rows = rest.to_vec();
+                    rows.extend(header);
+                    rows.extend(body_rows);
+                    (Some(first.clone()), rows)
+                }
+                None => (header, body_rows),
+            };
 
             // Line index span this table covers.
             let start = *consumed_indices.iter().min().unwrap();
@@ -6110,7 +6256,7 @@ fn build_ruled_table_from(
                     start,
                     end,
                     body_start: start,
-                    interstitials: Vec::new(),
+                    interstitials: captions,
                     item_indices: Vec::new(),
                     // A ruled table's region is the grid the generator actually drew.
                     bbox: Some(bbox.clone()),
