@@ -734,3 +734,84 @@ async fn short_title_over_all_columns_stays_a_header_cell() {
         "the day row keeps its own cells:\n{md}"
     );
 }
+
+#[tokio::test]
+async fn joined_run_of_two_aligned_cells_does_not_merge() {
+    // The body has no interior rules. In each body row, PDFium-style, the
+    // values of columns 0 and 1 are one text run ("118 KR603001"), and the
+    // word space falls on the boundary at x = 150. The words align with the
+    // same words in the other rows, so they are two cells.
+    let rows = [
+        ["Clt", "Code", "Club", "Total", "Km"],
+        ["", "", "Kinki", "3137", "10651"],
+        ["", "", "Busan", "563", "1570"],
+        ["", "", "Chubu", "462", "1483"],
+    ];
+    let mut p = five_column_table(&rows, &[0]);
+    for (r, run) in [
+        (1, "118 KR603001"),
+        (2, "119 JP600008"),
+        (3, "120 UA550015"),
+    ] {
+        // Helvetica 10pt: "118" is 16.7pt and a space is 2.8pt, so the gap is
+        // 147.7 to 150.5.
+        p.text(131.0, row_y(r).0 + 15.0, run, false);
+    }
+    let result = parse(p).await;
+    let md = markdown(&result);
+    assert!(
+        !md.contains("118 KR603001"),
+        "the two values must not share a cell:\n{md}"
+    );
+    assert!(md.contains("KR603001"), "the code is in the output:\n{md}");
+}
+
+#[tokio::test]
+async fn label_that_runs_into_its_value_cell_does_not_merge() {
+    // The body has no interior rules. The label of row 1 runs past the
+    // boundary at x = 150, and its value sits in the next cell after a wide
+    // gap. The row must not merge: a merged cell would join the whole label
+    // and the value. (Without a merge, the cells are the same as on `main`.)
+    let rows = [
+        ["Item", "2024", "2023", "2022", "2021"],
+        ["", "", "900", "800", "700"],
+        ["Cash", "1,000", "950", "850", "750"],
+    ];
+    let mut p = five_column_table(&rows, &[0]);
+    p.text(61.0, row_y(1).0 + 15.0, "Accounts receivable, net", false);
+    p.text(205.0, row_y(1).0 + 15.0, "1,234", false);
+    let result = parse(p).await;
+    let md = markdown(&result);
+    assert!(
+        !md.contains("Accounts receivable, net 1,234") && !md.contains("colspan"),
+        "the row must not merge the label and the value:\n{md}"
+    );
+}
+
+#[tokio::test]
+async fn title_above_a_repeated_header_does_not_fold_into_its_labels() {
+    // A short title over all columns, a column header, and the same header
+    // again lower in the grid. The split at the repeated header must not
+    // copy the title into each column label.
+    let rows = [
+        ["", "", "", "", ""],
+        ["Item", "Low", "High", "Low", "High"],
+        ["Bolts", "1", "2", "3", "4"],
+        ["Nuts", "5", "6", "7", "8"],
+        ["Item", "Low", "High", "Low", "High"],
+        ["Screws", "9", "10", "11", "12"],
+        ["Washers", "13", "14", "15", "16"],
+    ];
+    let mut p = five_column_table(&rows, &[1, 2, 3, 4, 5, 6]);
+    p.text(225.0, row_y(0).0 + 15.0, "Weekly Stock", false);
+    let result = parse(p).await;
+    let md = markdown(&result);
+    assert!(
+        !md.contains("Weekly Stock Low") && !md.contains("Weekly Stock Item"),
+        "the title must not fold into the labels:\n{md}"
+    );
+    assert!(
+        md.contains("Weekly Stock"),
+        "the title is in the output:\n{md}"
+    );
+}

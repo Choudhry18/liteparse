@@ -622,7 +622,10 @@ fn nonempty<'a>(cells: impl Iterator<Item = &'a str>) -> usize {
 /// after the first column spans columns ("Table 1-2 | Current Base Rates
 /// (4 columns) | | Proposed Base Rates (4 columns)").
 fn is_group_label_row(row: &[Cell]) -> bool {
-    row.iter().any(|c| c.covered)
+    // One cell over all columns is a title or a section row, not a group label.
+    let one_cell = row.len() > 1 && row[1..].iter().all(|c| c.covered);
+    !one_cell
+        && row.iter().any(|c| c.covered)
         && (1..row.len())
             .all(|c| row[c].text.trim().is_empty() || row.get(c + 1).is_some_and(|n| n.covered))
 }

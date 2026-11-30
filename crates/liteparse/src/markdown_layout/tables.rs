@@ -3771,6 +3771,15 @@ const TABLE_AXIS_TOLERANCE_PT: f32 = 1.0;
 /// from different stroke widths.
 const TABLE_GRID_CLUSTER_PT: f32 = 2.0;
 
+/// A span crosses a column boundary when it extends this far past the
+/// boundary on each side.
+const STRADDLE_MARGIN_PT: f32 = 3.0;
+
+/// A span that crosses a column boundary is the overflow of one cell, not a
+/// spanning cell, when another span on the same line sits in the columns that
+/// it covers after a gap of at least this many font heights.
+const OVERFLOW_GAP_EM: f32 = 1.5;
+
 /// A line may go this far past the grid's left or right edge and still be
 /// table text. A line that goes further is part of the text around the grid.
 const GRID_X_SLACK_PT: f32 = 6.0;
@@ -4370,16 +4379,13 @@ impl CellGrid {
         (titles, filter_by(row_heights, &keep))
     }
 
-    /// See `take_title_rows`. Without a text range, a title is a caption when
-    /// its text reaches the first column.
+    /// See `take_title_rows`. A title row has merged cells, so `colspan_mask`
+    /// gives it a text range.
     fn is_caption(&self, r: usize, left: f32, right: f32) -> bool {
         let width = (right - left).max(1.0);
-        match self.text_extent[r] {
-            Some((x0, x1)) => {
-                x1 - x0 >= CAPTION_MIN_WIDTH * width || x0 - left <= CAPTION_LEFT_EDGE * width
-            }
-            None => !self.repl[r][0].as_str().trim().is_empty(),
-        }
+        self.text_extent[r].is_some_and(|(x0, x1)| {
+            x1 - x0 >= CAPTION_MIN_WIDTH * width || x0 - left <= CAPTION_LEFT_EDGE * width
+        })
     }
 
     /// Mirror `collapse_phantom_rows` on columns: some ruled tables draw
@@ -4636,15 +4642,15 @@ const COLSPAN_MIN_RULE_COVERAGE: f32 = 0.2;
 /// boundary, or the gap at the boundary is narrower than half the font height
 /// (a word space). A run that PDFium joined from two cells
 /// ("$ (32,766)   $ (16,634)") has a column gap at the boundary, so it does not
-/// flow across. Without word boxes, the span box decides.
+/// flow across. Without word boxes, the words come from the character
+/// positions in the span.
 fn text_flows_across(span: &TextItem, boundary: f32) -> bool {
-    let Some(words) = verified_words(span) else {
-        return true;
-    };
-    let mut ranges: Vec<ProseXRange> = words
+    // Without word boxes, the word positions come from the character
+    // positions in the span (see `RowWord::from_span`).
+    let mut ranges: Vec<ProseXRange> = RowWord::from_span(span, 0)
         .into_iter()
-        .filter(|w| w.width > 0.0)
-        .map(|w| (w.x, w.x + w.width))
+        .filter(|w| w.x1 > w.x0)
+        .map(|w| (w.x0, w.x1))
         .collect();
     ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
     if ranges
@@ -4701,7 +4707,6 @@ fn colspan_mask(
     ys: &[f32],
     dbg: bool,
 ) -> ColspanMask {
-    const STRADDLE_MARGIN_PT: f32 = 3.0;
     let n_rows = ys.len() - 1;
     let n_cols = xs.len() - 1;
     let mut mask = vec![vec![false; n_cols]; n_rows];
@@ -4733,6 +4738,8 @@ fn colspan_mask(
         // Per row of this line: the columns it has text in, and the
         // boundaries its text flows across.
         let mut line_occ: Vec<(usize, Vec<bool>, Vec<bool>)> = Vec::new();
+        // The row, x-range and font height of each span of the line.
+        let mut line_spans: Vec<(usize, f32, f32, f32)> = Vec::new();
         for span in line.spans.iter().filter(|s| !s.text.trim().is_empty()) {
             let cy = span.y + span.height * 0.5;
             if cy < ys[0] || cy > ys[n_rows] {
@@ -4742,6 +4749,7 @@ fn colspan_mask(
                 continue;
             };
             row_words[r].extend(RowWord::from_span(span, line_idx));
+            line_spans.push((r, span.x, span.x + span.width, span.height.max(1.0)));
             let i = match line_occ.iter().position(|(row, ..)| *row == r) {
                 Some(i) => i,
                 None => {
@@ -4762,15 +4770,43 @@ fn colspan_mask(
                 }
             }
         }
+        // A span that crosses a boundary, with another span of the line in its
+        // columns after a wide gap, is one cell's text that runs into the next
+        // cell ("Meiosis" 5pt left of the line, beside "Mitosis"; a long label
+        // beside its value). It is split evidence for each boundary it crosses.
+        let mut overflow: Vec<(usize, usize)> = Vec::new();
+        for &(r, a0, a1, em) in &line_spans {
+            let (Some(c_lo), Some(c_hi)) = (
+                find_bucket(xs, (a0 + STRADDLE_MARGIN_PT).clamp(xs[0], xs[n_cols])),
+                find_bucket(xs, (a1 - STRADDLE_MARGIN_PT).clamp(xs[0], xs[n_cols])),
+            ) else {
+                continue;
+            };
+            if c_lo >= c_hi {
+                continue;
+            }
+            let (lo, hi) = (xs[c_lo], xs[c_hi + 1]);
+            let crowded = line_spans.iter().any(|&(r2, b0, b1, _)| {
+                let cx = (b0 + b1) * 0.5;
+                r2 == r
+                    && cx > lo
+                    && cx < hi
+                    && (b0 - a1 >= OVERFLOW_GAP_EM * em || a0 - b1 >= OVERFLOW_GAP_EM * em)
+            });
+            if crowded {
+                overflow.extend((c_lo + 1..=c_hi).map(|c| (r, c)));
+            }
+        }
         for (r, occ, flows) in line_occ {
             for c in 0..n_cols {
                 occupied[r][c] |= occ[c];
                 if c == 0 {
                     continue;
                 }
-                if flows[c] {
+                let overflows = overflow.contains(&(r, c));
+                if flows[c] && !overflows {
                     crosses[r][c] = true;
-                } else if occ[c - 1] && occ[c] {
+                } else if overflows || (occ[c - 1] && occ[c]) {
                     splits[r][c] = true;
                 }
             }
@@ -4988,14 +5024,21 @@ fn is_digit_group_pair(a: &RowWord, b: &RowWord) -> bool {
         && frac.chars().all(|c| c.is_ascii_digit())
 }
 
-/// Cancel each merged group of row `r` that would put two separate numbers
+/// Cancel each merged group of row `r` that would put two separate values
 /// into one cell.
 ///
-/// Two neighbouring number words on one line are separate unless they form a
-/// digit-group pair ("10 000"). A separation counts when both numbers align
-/// with a number in another row of the grid: the left or the right edges agree
-/// within `ALIGN_PT`. That is the column structure the drawn rules do not show.
-/// Such a group was a merge of real columns, so its boundaries stay cell edges.
+/// Two neighbouring words on one line are separate values in two cases. The
+/// left or the right edges of a word "align" when they agree within `ALIGN_PT`
+/// with a word in another row of the grid. That is the column structure that
+/// the drawn rules do not show.
+///   - Both words are numbers, not a digit-group pair ("10 000"), and each one
+///     aligns with a number in another row.
+///   - A column boundary of the group falls in the gap between the words, and
+///     each word aligns with a word in another row. PDFium can join two cells
+///     into one text run ("118 KR603001").
+///
+/// A lone currency sign belongs to the number after it. Such a group was a
+/// merge of real columns, so its boundaries stay cell edges.
 fn unmerge_glued_numbers(
     row_mask: &mut [bool],
     r: usize,
@@ -5005,18 +5048,21 @@ fn unmerge_glued_numbers(
 ) {
     const ALIGN_PT: f32 = 2.5;
     let n_cols = row_mask.len();
-    let aligned = |w: &RowWord| {
+    // `w` lines up with a word of another row (a number, when `numbers`).
+    let aligned = |w: &RowWord, numbers: bool| {
         row_words
             .iter()
             .enumerate()
             .filter(|(row, _)| *row != r)
             .any(|(_, words)| {
                 words.iter().any(|o| {
-                    o.is_number()
+                    (!numbers || o.is_number())
                         && ((o.x1 - w.x1).abs() <= ALIGN_PT || (o.x0 - w.x0).abs() <= ALIGN_PT)
                 })
             })
     };
+    // A lone currency sign ("$ (32,766)") belongs to the number after it.
+    let currency = |w: &RowWord| matches!(w.text.as_str(), "$" | "\u{20ac}" | "\u{a3}" | "\u{a5}");
     let mut c = 1;
     while c < n_cols {
         if !row_mask[c] {
@@ -5034,18 +5080,21 @@ fn unmerge_glued_numbers(
             .iter()
             .filter(|w| {
                 let cx = (w.x0 + w.x1) * 0.5;
-                cx >= lo && cx <= hi
+                cx >= lo && cx <= hi && !currency(w)
             })
             .collect();
         words.sort_by(|a, b| a.line.cmp(&b.line).then(a.x0.total_cmp(&b.x0)));
+        // A column boundary of the group falls in the gap between `a` and `b`.
+        let gap_on_boundary = |a: &RowWord, b: &RowWord| {
+            (g0 + 1..=g1).any(|k| a.x1 <= xs[k] + 1.0 && b.x0 >= xs[k] - 1.0)
+        };
         let glued = words.windows(2).find(|p| {
             let (a, b) = (p[0], p[1]);
+            let numbers = a.is_number() && b.is_number();
             a.line == b.line
-                && a.is_number()
-                && b.is_number()
                 && !is_digit_group_pair(a, b)
-                && aligned(a)
-                && aligned(b)
+                && ((numbers && aligned(a, true) && aligned(b, true))
+                    || (gap_on_boundary(a, b) && aligned(a, false) && aligned(b, false)))
         });
         if let Some(p) = glued {
             if dbg {
@@ -5099,7 +5148,6 @@ fn assign_cells(
     // clear margin on both sides. A real ruled table keeps text inside cells
     // (the occasional PDFium merged run aside); decorative slide/layout boxes
     // over flowing prose slice through most runs.
-    const STRADDLE_MARGIN_PT: f32 = 3.0;
     let mut span_total = 0usize;
     let mut span_straddle = 0usize;
 
@@ -5349,7 +5397,9 @@ fn assign_cells(
     for row in 0..n_rows {
         for col in 1..n_cols {
             let first = head(row, col);
-            if first == col {
+            // A merged group without text (its lines stopped at the running
+            // prose, or went past the grid edge) stays plain cells.
+            if first == col || !grid.has_text[row][first] {
                 continue;
             }
             grid.text[row][col].covered = true;
@@ -6838,15 +6888,22 @@ pub(super) fn detect_ruled_tables_global(
 fn run_filled_cells(run: &TableRun) -> usize {
     match &run.block {
         Block::Table { header, rows } => {
-            let header_filled = header
-                .as_ref()
-                .map(|h| h.iter().filter(|c| !c.text.trim().is_empty()).count())
-                .unwrap_or(0);
-            let body_filled: usize = rows
-                .iter()
-                .flat_map(|r| r.iter())
-                .filter(|c| !c.text.trim().is_empty())
-                .count();
+            // A covered cell counts as filled when its group holds text, so a
+            // spanning row counts the same as on `main`, where its text filled
+            // each column.
+            let filled = |row: &[Cell]| {
+                let mut head_filled = false;
+                row.iter()
+                    .filter(|c| {
+                        if !c.covered {
+                            head_filled = !c.text.trim().is_empty();
+                        }
+                        head_filled
+                    })
+                    .count()
+            };
+            let header_filled = header.as_deref().map(filled).unwrap_or(0);
+            let body_filled: usize = rows.iter().map(|r| filled(r)).sum();
             header_filled + body_filled
         }
         _ => 0,
