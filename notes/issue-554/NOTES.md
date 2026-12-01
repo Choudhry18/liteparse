@@ -503,8 +503,9 @@ The olmOCR tests that fail only on the branch:
   of `31d7` has 5 columns (it had 9 on `a684a4a`), and the test heading is a section label. In
   `f850354f`, three tables share one grid in both outputs.
 
-All ParseBench pages that score lower on r11 have a verdict (r9 had 24; r11 has 22, because JNPR
-and Apple no longer differ from `main`) in `verdicts.tsv`: 18 scorer,
+All 23 ParseBench pages that score lower on r11 have a verdict (r9 had 24; JNPR now gives the
+same output as `main`): 18 scorer, 3 neutral, 2 `main` bugs, and no real regression. The text
+below gives the r9 count in `verdicts.tsv`: 18 scorer,
 4 neutral, 2 `main` bugs, and no real regression. `dense_table_443` and `dense_table_157` no
 longer score lower. On `dense_table_157`, "% Change" still covers 2 of its 7 columns, the same as
 on `main`.
