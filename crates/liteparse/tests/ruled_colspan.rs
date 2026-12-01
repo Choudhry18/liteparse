@@ -730,8 +730,49 @@ async fn short_title_over_all_columns_stays_a_header_cell() {
         "the label is one header cell over the table:\n{md}"
     );
     assert!(
-        md.contains("<td>Day</td>\n<td>Mon 25th</td>\n<td>Tue 26th</td>"),
-        "the day row keeps its own cells:\n{md}"
+        md.contains("<th>Day</th>\n<th>Mon 25th</th>\n<th>Tue 26th</th>"),
+        "the day row keeps its own cells, and it stays a header row:\n{md}"
+    );
+}
+
+#[tokio::test]
+async fn first_section_row_stays_in_the_table_with_the_others() {
+    // Each section starts with a left-aligned row over all columns. The rows
+    // with values have interior rules; the section rows do not. The first
+    // section row is not a caption: it stays in the table, the same as the
+    // second one.
+    let rows = [
+        ["", "", "", "", ""],
+        ["Name", "Alice", "Bob", "Carol", "Dave"],
+        ["", "", "", "", ""],
+        ["City", "Leeds", "York", "Hull", "Bath"],
+    ];
+    let mut p = five_column_table(&rows, &[1, 3]);
+    p.text(
+        61.0,
+        row_y(0).0 + 15.0,
+        "Section 1 - General information about the applicants",
+        false,
+    );
+    p.text(
+        61.0,
+        row_y(2).0 + 15.0,
+        "Section 2 - Addresses of the applicants and their cities",
+        false,
+    );
+    let result = parse(p).await;
+    let md = markdown(&result);
+    let at_table = md.find("<table>").expect("an HTML table");
+    let at_first = md
+        .find("Section 1")
+        .expect("the first section row is in the output");
+    assert!(
+        at_first > at_table,
+        "the first section row is in the table, not above it:\n{md}"
+    );
+    assert!(
+        md.contains("colspan=\"5\">Section 2"),
+        "the second section row spans the table:\n{md}"
     );
 }
 

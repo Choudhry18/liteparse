@@ -925,6 +925,24 @@ fn is_alpha_dominant(text: &str) -> bool {
     letters > digits
 }
 
+/// True when each column of `row` holds its own label: text in at least
+/// `TABLE_ROW_MIN_FILL` of the columns, no merged cell, mostly words, and no
+/// value. This is the test of `flatten_header_band` for the bottom row of a
+/// header band. See the title rows in `build_ruled_table_from`.
+fn is_column_label_row(row: &[Cell]) -> bool {
+    let texts: Vec<&str> = row
+        .iter()
+        .map(|c| c.text.trim())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let alpha = texts.iter().filter(|t| is_alpha_dominant(t)).count();
+    !texts.is_empty()
+        && texts.len() as f32 >= TABLE_ROW_MIN_FILL * row.len() as f32
+        && !row.iter().any(|c| c.covered)
+        && alpha * 2 >= texts.len()
+        && !texts.iter().any(|t| is_value_like(t))
+}
+
 /// A table run that keeps less than this share of the text of its lines reads
 /// as text. See `run_text_kept`.
 pub(super) const TABLE_MIN_TEXT_KEPT: f32 = 0.7;
@@ -4363,6 +4381,9 @@ impl CellGrid {
     /// width between `left` and `right`, or it starts at the left edge
     /// ("Table 14: Logistic regression analysis ..."). A short title in the
     /// middle is a header label over the table ("Average Annual Premium*").
+    /// When a section row comes lower in the grid, no title is a caption: the
+    /// top row is the first section row ("Section 1 - General"). A full-width
+    /// row with no row of cells below it is a note, so it does not count.
     fn take_title_rows(
         &mut self,
         row_heights: Vec<f32>,
@@ -4385,9 +4406,18 @@ impl CellGrid {
         if !found || n_rows - end < 2 {
             return (Vec::new(), row_heights);
         }
+        // A full-width row lower in the grid with a row of cells below it is a
+        // section row. Then the top titles are section rows too, so they stay
+        // in the table. A full-width row at the bottom is a note, not a section.
+        let is_row_of_cells = |q: usize| !is_empty(q) && !is_title(q);
+        let sections_below =
+            (end..n_rows).any(|r| is_title(r) && (r + 1..n_rows).any(is_row_of_cells));
         let titles: Vec<(Vec<Cell>, bool)> = (0..end)
             .filter(|&r| is_title(r))
-            .map(|r| (self.text[r].clone(), self.is_caption(r, left, right)))
+            .map(|r| {
+                let caption = !sections_below && self.is_caption(r, left, right);
+                (self.text[r].clone(), caption)
+            })
             .collect();
         let keep: Vec<bool> = (0..n_rows).map(|r| r >= end).collect();
         self.retain_rows(&keep);
@@ -4868,8 +4898,12 @@ fn colspan_mask(
             rules_at[c].push((v.y_min, v.y_max));
         }
     }
-    let tol = TABLE_CROSS_TOLERANCE_PT;
+    // The band of a row loses a margin at the top and the bottom, so that a
+    // rule that runs a little past a junction does not count. On a short row
+    // (under 6pt) a fixed margin leaves no band, so the margin is at most a
+    // quarter of the row height.
     let ruled = |r: usize, c: usize| {
+        let tol = TABLE_CROSS_TOLERANCE_PT.min((ys[r + 1] - ys[r]) * 0.25);
         let (lo, hi) = (ys[r] + tol, ys[r + 1] - tol);
         let band = (hi - lo).max(1.0);
         let covered: f32 = rules_at[c]
@@ -4891,18 +4925,27 @@ fn colspan_mask(
         }
         // Grow each merged group across unruled boundaries into the empty
         // cells next to it. Stop at the first cell that holds text, so that
-        // two separate values are never joined through an empty cell.
+        // two separate values are never joined through an empty cell. An
+        // empty cell that two groups reach goes to neither group, so that two
+        // labels do not join through the empty cells between them.
         let seeds = mask[r].clone();
+        let mut from_left = vec![false; n_cols];
+        let mut from_right = vec![false; n_cols];
         for c in (1..n_cols).filter(|&c| seeds[c]) {
             let mut k = c + 1;
             while k < n_cols && unruled[k] && !occupied[r][k] {
-                mask[r][k] = true;
+                from_left[k] = true;
                 k += 1;
             }
             let mut k = c - 1;
             while k >= 1 && unruled[k] && !occupied[r][k - 1] {
-                mask[r][k] = true;
+                from_right[k - 1] = true;
                 k -= 1;
+            }
+        }
+        for k in 1..n_cols {
+            if (from_left[k] && !from_right[k]) || (from_right[k - 1] && !from_left[k - 1]) {
+                mask[r][k] = true;
             }
         }
         unmerge_glued_numbers(&mut mask[r], r, xs, &row_words, dbg);
@@ -5572,10 +5615,12 @@ fn flatten_header_band(
             // - A cell in a ruled group gives the label of its group to each
             //   column of the group. The rules show the span of the label, and
             //   the text can cover fewer columns ("Six Liability PMF's").
-            // - Row `b` is the dense bottom layer. Where it has no merged
-            //   cell, its text comes from the split grid, because one text
-            //   run can hold the labels of several columns ("Starter Growth
-            //   Scale").
+            // - Row `b` is the dense bottom layer. When the band has a merged
+            //   cell, the text of row `b` outside the merges comes from the
+            //   split grid, because one text run can hold the labels of
+            //   several columns ("Starter Growth Scale"). A band without merges
+            //   reads the replicated grid, the same as on `main`.
+            let band_merged = cells.iter().take(b + 1).flatten().any(|c| c.covered);
             let label = |r: usize, c: usize| -> &Cell {
                 let row = &cells[r];
                 let in_merge = row[c].covered || row.get(c + 1).is_some_and(|n| n.covered);
@@ -5585,7 +5630,7 @@ fn flatten_header_band(
                         head -= 1;
                     }
                     &row[head]
-                } else if r == b && !in_merge {
+                } else if r == b && band_merged && !in_merge {
                     &row[c]
                 } else {
                     &cells_repl[r][c]
@@ -6400,11 +6445,35 @@ fn build_ruled_table_from(
                 return None;
             }
             // The first title row becomes the header row. The other title rows
-            // and the column header follow it as the first body rows.
+            // follow it as header rows, marked `Cell::header`. The column header
+            // follows them, and it stays a header row only when it is a row of
+            // column labels (`is_column_label_row`). Without its title, a
+            // column-label row that is not bold finds no header, so the first
+            // row can also be the column header. A form row under a title
+            // ("Completed by: ... Kelly Gunning") stays a body row.
+            let mut body_rows = body_rows;
+            let header = match header {
+                None if !titles.is_empty()
+                    && body_rows.len() >= 2
+                    && is_column_label_row(&body_rows[0]) =>
+                {
+                    Some(body_rows.remove(0))
+                }
+                header => header,
+            };
             let (header, body_rows) = match titles.split_first() {
                 Some((first, rest)) => {
-                    let mut rows = rest.to_vec();
-                    rows.extend(header);
+                    let mut rows: Vec<Vec<Cell>> = rest.to_vec();
+                    if let Some(mut labels) = header {
+                        if is_column_label_row(&labels) {
+                            rows.push(std::mem::take(&mut labels));
+                        } else {
+                            body_rows.insert(0, labels);
+                        }
+                    }
+                    for cell in rows.iter_mut().flatten() {
+                        cell.header = true;
+                    }
                     rows.extend(body_rows);
                     (Some(first.clone()), rows)
                 }

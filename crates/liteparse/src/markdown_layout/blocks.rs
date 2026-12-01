@@ -23,6 +23,11 @@ pub struct Cell {
     /// A renderer gives the span to the first cell that is not covered.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub covered: bool,
+    /// True for a cell of a header row below the first header row: the column
+    /// labels under a title row (see `tables::take_title_rows`).
+    /// `table_span_rows` counts the leading rows of this kind as header rows.
+    #[serde(skip)]
+    pub header: bool,
 }
 
 impl Cell {
@@ -883,7 +888,14 @@ pub(super) fn table_span_rows(
             out
         })
         .collect();
-    Some((span_rows, usize::from(header.is_some())))
+    let extra = if header.is_some() {
+        rows.iter()
+            .take_while(|row| row.first().is_some_and(|c| c.header))
+            .count()
+    } else {
+        0
+    };
+    Some((span_rows, usize::from(header.is_some()) + extra))
 }
 
 /// True when a merged table degenerates to a plain rectangular grid, in which
