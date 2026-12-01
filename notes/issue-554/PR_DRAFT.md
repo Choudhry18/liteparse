@@ -7,13 +7,18 @@ no vertical rule at a column boundary: a section row, a note row, a header label
 columns, or a long body under a framed header. `main` cut the text of such a row at each column
 boundary. The words went into different cells, and the row lost its reading order.
 
-With this change, the row becomes one cell that spans the columns (`colspan`). Tables without
-such a row give the same output as before.
+With this change, the row becomes one cell that spans the columns (`colspan`). On 2,353
+ParseBench-2 table and form pages, 411 pages change. No word is lost on any of them.
 
 - A ruled table with a spanning cell becomes a `Block::MergedTable` after the repeated-header
   split (`merge_spanned_tables`). So the markdown renders it as an HTML `<table>` with
   `colspan`, `table_fix` cleans it up through its span path, and `--extract-blocks` writes it
-  as kind `merged_table`. Tables without a spanning cell are the same as on `main`.
+  as kind `merged_table`. It gets the clean-up and the underline and strike-through marks of
+  `table_fix` in the same order as other tables. When the clean-up leaves no span, the table
+  goes back to a plain table.
+- Some tables without a spanning cell also change: the item test of `lines_left_out` keeps
+  lines that `main` lost, and a merge that a later step removes can leave a different cell
+  split.
 - Plain text and default `--format json` do not change. They are byte-identical on all 4,296
   ParseBench-2 PDFs.
 
@@ -41,6 +46,7 @@ Each rule below comes from a regression that we found on ParseBench or in a revi
 | **Split evidence.** No merge when one line of the row has separate text on both sides of the boundary. | Two header lines in one ruled row that join (`Change at Minimum Change at Maximum % %`). |
 | **Gap test.** Text near a boundary is not enough: a word must cover it, or the gap must be small. | Separate amounts that join (`$ (32,766) $ (16,634)` on USPS 10-K p49). |
 | **Number guard.** A merge is cancelled when it joins two separate numbers that each align with numbers in other rows. A digit-group space (`10 000`) stays one number. | Values from different columns in one cell (`533,324,048 533,324,046 ...`). |
+| **Values stay in one column.** A merge that holds only numbers and currency signs is cancelled, unless drawn rules close it on both sides. A year label ("2023", "2024(1)(5)") is not a value. | A value spread over empty columns (`$ 21.3` over 5 columns on JNPR p82), and a value joined to the next currency sign (`$ (1) $` on Victoria's Secret 10-K p55). |
 | **Joined-run guard.** A merge is cancelled when the boundary falls in the gap between two words, one word is a number that aligns with numbers in other rows, and the other word aligns with a one-column value in 2 other rows. | A label that runs into its value cell (`Accounts receivable, net 1,234`). |
 | **Growth stops at text.** A merged cell grows only into empty cells. An empty cell that two merged cells reach goes to neither. | Labels joined through empty cells (`All Sectors` plus four sector labels; "Current Factor Amt" and "Proposed Factor Amt" on `dense_table_157`). |
 | **Short rows keep their rules.** The band of a row loses a margin of at most a quarter of the row height. | A row under 6pt where no drawn rule counted (`dense_table_157`). |
@@ -79,7 +85,7 @@ All runs use one `main` binary (`4730ebd`) and one binary of this PR, with `--no
 
 | Benchmark | Score | main | this PR | Change |
 |---|---|---|---|---|
-| ParseBench-2 (4,317 pages) | Official overall | 0.4673 | 0.4716 | **+0.0043** |
+| ParseBench-2 (4,317 pages) | Official overall | 0.4673 | 0.4715 | **+0.0042** |
 | olmOCR-bench (1,403 pages) | Table tests passed | 536 / 1,022 | 543 / 1,022 | **+7** (9 gained, 2 lost) |
 | olmOCR-bench | Headers and footers | 427 / 760 | 425 / 760 | -2 |
 | olmOCR-bench | The other 4 categories | | | the same |
@@ -90,13 +96,13 @@ All runs use one `main` binary (`4730ebd`) and one binary of this PR, with `--no
 
 | Dimension | main | this PR | Change |
 |---|---|---|---|
-| Tables | 0.3592 | 0.3767 | +0.0175 |
+| Tables | 0.3592 | 0.3763 | +0.0171 |
 | Forms | 0.7170 | 0.7240 | +0.0070 |
 | Text | 0.5495 | 0.5499 | +0.0004 |
 | Formatting | 0.6866 | 0.6873 | +0.0007 |
 | Layout | 0.4806 | 0.4805 | -0.0000 |
 | Charts | 0.0108 | 0.0109 | +0.0001 |
-| **Overall** | **0.4673** | **0.4716** | **+0.0043** |
+| **Overall** | **0.4673** | **0.4715** | **+0.0042** |
 
 The score is `table_next` for tables and `forms_v2` for forms. The "all pages" columns are the
 official subset scores. For the 4 table subsets that are new in ParseBench-2, the change per
@@ -109,8 +115,8 @@ interval of the mean change per page.
 | `financial_tables` | 319 | 0.2691 | 0.2795 | | |
 | `insurance_filing_tables` | 412 | 0.3575 | 0.3891 | | |
 | `dense_tables` | 373 | 0.4708 | 0.4759 | | |
-| The 4 subsets above, pages not in v1 | 1,239 | | | +0.0149 [+0.0092, +0.0209] | 121 / 13 |
-| `tables` (the ParseBench v1 pages) | 500 | 0.4309 | 0.4538 | +0.0228 [+0.0152, +0.0317] | 53 / 3 |
+| The 4 subsets above, pages not in v1 | 1,239 | | | +0.0149 [+0.0093, +0.0208] | 122 / 13 |
+| `tables` (the ParseBench v1 pages) | 500 | 0.4309 | 0.4529 | +0.0220 [+0.0145, +0.0301] | 51 / 2 |
 | `forms` | 500 | 0.6930 | 0.7005 | +0.0075 [+0.0049, +0.0105] | 53 / 5 |
 | `fillable_forms` | 100 | 0.8849 | 0.8882 | +0.0033 [+0.0010, +0.0064] | 10 / 1 |
 | `strikeout` | 128 | | | +0.0106 | 3 / 0 |
@@ -183,12 +189,14 @@ On the 18 pages, the score drop comes from how the scorer reads the output:
 
 ## Tests
 
-- 18 synthetic-PDF tests in `crates/liteparse/tests/ruled_colspan.rs`. They cover four drawing
+- 20 synthetic-PDF tests in `crates/liteparse/tests/ruled_colspan.rs`, and a unit test in
+  `table_fix.rs`. They cover four drawing
   styles of section rows, the issue frame, partial merges, header-only dividers, text runs
   across drawn rules, aligned numbers, repeated group headers, a merged note row under data
   rows, a header text run over narrow columns, a caption over all columns, a short title over
-  all columns, a title above a repeated header, section rows, and two joined-run cases. Each new test fails
-  without its fix.
+  all columns, a title above a repeated header, section rows, two joined-run cases, a wide
+  value beside an empty column, and a year label over a value and its "%" column. Each new
+  test fails without its fix.
 - `cargo fmt` is clean. `cargo clippy` gives no new warnings. `cargo check --workspace
   --all-targets` passes, and `liteparse-wasm` compiles for `wasm32-unknown-unknown`.
 - All other tests pass, except 3 tests that convert a `.doc` file. They need LibreOffice,

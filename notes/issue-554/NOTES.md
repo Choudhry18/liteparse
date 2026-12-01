@@ -3,7 +3,7 @@
 Work notes for https://github.com/run-llama/liteparse/issues/554.
 Branch: `fix/ruled-colspan-rebase`, based on upstream `main` at `4730ebd`. The older branch
 `fix/ruled-colspan-missing-vrule` (based on `a684a4a`, v2.20.0) holds the history up to v20.
-The code on this branch is **r9**: v20 rebased onto upstream `main` `4730ebd`, plus the fixes
+The code on this branch is **r11**: v20 rebased onto upstream `main` `4730ebd`, plus the fixes
 from an independent review and from an image check (section 5, "The rebase"). Section 6
 gives the history.
 
@@ -456,16 +456,40 @@ span code. The JSON kind of a table with spans is now `merged_table`.
   the panel sentences are now whole, verdict scorer) and `1fea2f2540c835bf_p1` (0.756 to 0.262,
   the box-above-table bug of `main`, and the HTML table has no header row).
 
-**Results against the new `main`** (`results/compare_rebase_r9.txt`,
-`results/official_scores_rebase_r9.txt`):
+**Fixes from the second independent review** (`2c60785`, r10 and r11). The review compared main
+and r9 on 2,353 table and form pages (414 changed, no word lost) and found four regressions that
+the scores hid:
+- A value spread over empty columns (`$ 21.3` over 5 columns, JNPR p82), and a value joined to
+  the next currency sign (`$ (1) $ | 343`, Victoria's Secret 10-K p55). Now a merge that holds
+  only numbers and currency signs is cancelled, unless drawn rules close it on both sides. A
+  year label is not a value: 135 of the 493 number-only spans of r9 were year labels
+  ("2023" over a value and a "%" column on Coca-Cola p39, "2025" over 3 columns on Allianz p56).
+  A first version without the year exemption lost those spans.
+- Underline tags came before the clean-up of a merged table, so `move_currency` could not read
+  `<u>12.2</u>`. Now the clean-up and the decorations of a table with covered cells run in
+  `merge_spanned_tables`, in the same order as for other tables. `Cell::deferred_fix` keeps this
+  for the parts of a split table: without it, a part without covered cells lost its underline
+  (`uk--38_N5--p2`).
+- A table whose spans the clean-up removed rendered as HTML without a header (Apple 10-K p51).
+  Now it goes back to a plain table.
+- A currency-column rule was tried and removed: it changed no page of the 2,353.
+- Apple p51 (0.400 to 0) and Victoria's Secret p55 (0.890 to 0.809) now score the same as on
+  `main` and give the same output. The r9 score came from the wrong merges: they made an HTML
+  table without a header, and so the scorer did not see the wrong pipe header of `main`
+  ("U.S. | $ 151,790"). That pipe header is a `main` bug for a later PR.
+- Not done from this review: finding 5 (a header row of years or codes under a title stays a
+  body row; `main` is not better) and finding 6 (a suspicion about the prose test in Smart mode).
 
-| Benchmark | new main | r9 | Change |
+**Results against the new `main`** (`results/compare_rebase_r11.txt`,
+`results/official_scores_rebase_r11.txt`):
+
+| Benchmark | new main | r11 | Change |
 |---|---|---|---|
-| ParseBench-2 overall | 0.4673 | 0.4716 | +0.0043 |
-| ParseBench-2 tables dimension | 0.3592 | 0.3767 | +0.0175 |
+| ParseBench-2 overall | 0.4673 | 0.4715 | +0.0042 |
+| ParseBench-2 tables dimension | 0.3592 | 0.3763 | +0.0171 |
 | ParseBench-2 forms dimension | 0.7170 | 0.7240 | +0.0070 |
-| Held-out table pages, per page | | | +0.0149 [+0.0092, +0.0209], 121 better, 13 worse |
-| v1 table pages, per page | | | +0.0228 [+0.0152, +0.0317], 53 better, 3 worse |
+| Held-out table pages, per page | | | +0.0149 [+0.0093, +0.0208], 122 better, 13 worse |
+| v1 table pages, per page | | | +0.0220 [+0.0145, +0.0301], 51 better, 2 worse |
 | olmOCR table tests passed | 536 / 1,022 | 543 / 1,022 | +7 (9 gained, 2 lost) |
 | olmOCR headers and footers | 427 / 760 | 425 / 760 | -2 |
 | opendataloader overall | 0.8867 | 0.8866 | -0.0001 |
@@ -479,7 +503,8 @@ The olmOCR tests that fail only on the branch:
   of `31d7` has 5 columns (it had 9 on `a684a4a`), and the test heading is a section label. In
   `f850354f`, three tables share one grid in both outputs.
 
-All 24 ParseBench pages that score lower on r9 have a verdict in `verdicts.tsv`: 18 scorer,
+All ParseBench pages that score lower on r11 have a verdict (r9 had 24; r11 has 22, because JNPR
+and Apple no longer differ from `main`) in `verdicts.tsv`: 18 scorer,
 4 neutral, 2 `main` bugs, and no real regression. `dense_table_443` and `dense_table_157` no
 longer score lower. On `dense_table_157`, "% Change" still covers 2 of its 7 columns, the same as
 on `main`.
@@ -524,7 +549,7 @@ on `main`.
 - **r1 to r6.** The rebase onto `4730ebd` (r1), the review fixes (r2), two corrections of the
   joined-run rule (r3, r4), the captions of the global ruled pass (r5), and the table decisions
   of `main` for merged tables (r6), and the fixes for review findings 4 and 8 and for short rows
-  and group growth (r7 to r9). See section 5.
+  and group growth (r7 to r9), and the fixes of the second review (r10, r11). See section 5.
 
 ## 7. The issue PDFs on the branch
 
