@@ -1,0 +1,49 @@
+dimension        main   branch   change
+text           0.5495   0.5499  +0.0004
+formatting     0.6866   0.6873  +0.0007
+tables         0.3592   0.3763  +0.0171
+charts         0.0108   0.0107  -0.0001
+layout         0.4806   0.4805  -0.0000
+forms          0.7170   0.7238  +0.0068
+OVERALL        0.4673   0.4714  +0.0042
+
+tables, pages not in v1     1239 pages  +0.0148 [+0.0091, +0.0208]  better  119  worse  14
+tables, v1 pages             500 pages  +0.0220 [+0.0146, +0.0303]  better   53  worse   3
+forms                        500 pages  +0.0074 [+0.0047, +0.0104]  better   52  worse   5
+fillable_forms               100 pages  +0.0033 [+0.0010, +0.0063]  better   10  worse   1
+text                         508 pages  +0.0004 [+0.0000, +0.0011]  better    2  worse   0
+layout                       535 pages  -0.0000 [-0.0002, +0.0001]  better    1  worse   2
+charts                       568 pages  -0.0001 [-0.0003, +0.0000]  better    0  worse   1
+headings                     100 pages  +0.0000 [+0.0000, +0.0000]  better    0  worse   0
+strikeout                    128 pages  +0.0106 [+0.0000, +0.0253]  better    3  worse   0
+underline                    125 pages  +0.0000 [+0.0000, +0.0000]  better    0  worse   0
+
+pages that score lower on the branch, with the checked verdict:
+   -0.929  0.929 -> 0.000  scorer (branch reads better)  dense_tables/dense_table_289
+   -0.929  0.929 -> 0.000  scorer (branch reads better)  dense_tables/dense_table_290
+   -0.686  0.686 -> 0.000  neutral                       financial_tables/qei-2026-08-12_page1
+   -0.401  0.499 -> 0.098  scorer (branch reads better)  dense_tables/dense_table_041
+   -0.301  0.429 -> 0.128  scorer (branch reads better)  dense_tables/dense_table_344
+   -0.273  0.419 -> 0.146  scorer (branch reads better)  dense_tables/dense_table_304
+   -0.140  0.890 -> 0.750  neutral                       tables/1 timetable (1)_page27
+   -0.130  0.544 -> 0.414  scorer (branch reads better)  insurance_filing_tables/fa15a92da8391dd8_p26
+   -0.094  0.682 -> 0.588  scorer (branch reads better)  forms/filled__uk--28_IHT400--p6__typed
+   -0.080  0.260 -> 0.180  scorer (branch reads better)  complex_table_headers/complex_header_084
+   -0.067  0.815 -> 0.747  scorer (branch reads better)  dense_tables/dense_table_246
+   -0.065  0.065 -> 0.000  neutral                       charts/CleanEnergyMarketMonitorMarch2024_p19
+   -0.053  0.262 -> 0.209  neutral                       tables/JNPR.2011.page_82.pdf_110673_page1
+   -0.050  1.000 -> 0.950  scorer (branch reads better)  dense_tables/dense_table_313
+   -0.050  0.240 -> 0.190  scorer (branch reads better)  tables/SERFF_CA_random_pages 1_page844
+   -0.045  0.975 -> 0.930  main bug (form grid)          forms/filled__uk--20_PA1P--p1__typed
+   -0.025  0.580 -> 0.555  neutral                       layout/annotated__clinical-trial-results-ebc_p3
+   -0.025  0.575 -> 0.550  scorer (branch reads better)  forms/filled__mexico--09_SAT_Forma37--p3__typed
+   -0.019  0.675 -> 0.655  scorer (branch reads better)  forms/filled__us--44_N-600--p11__typed
+   -0.018  0.178 -> 0.160  scorer (branch reads better)  layout/annotated__integrated-annual-report-2023-24_p32
+   -0.017  0.460 -> 0.443  scorer (branch reads better)  insurance_filing_tables/2c5871845c5862a8_p2
+   -0.016  0.828 -> 0.811  scorer (branch reads better)  dense_tables/dense_table_233
+   -0.010  0.790 -> 0.780  scorer (branch reads better)  forms/filled__france--47_cerfa_16041--p2__typed
+   -0.009  0.949 -> 0.940  real regression (small)       dense_tables/dense_table_157
+   -0.007  0.687 -> 0.680  scorer (branch reads better)  fillable_forms/Personal_Financial_Statement-2021_11_10__p1
+   -0.001  0.001 -> 0.000  real regression               dense_tables/dense_table_443
+
+summary of the losses by verdict: {'scorer (branch reads better)': 18, 'neutral': 5, 'main bug (form grid)': 1, 'real regression (small)': 1, 'real regression': 1}

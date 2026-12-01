@@ -3,8 +3,9 @@
 Work notes for https://github.com/run-llama/liteparse/issues/554.
 Branch: `fix/ruled-colspan-rebase`, based on upstream `main` at `4730ebd`. The older branch
 `fix/ruled-colspan-missing-vrule` (based on `a684a4a`, v2.20.0) holds the history up to v20.
-The code on this branch is **r4**: v20 rebased onto upstream `main` `4730ebd`, plus the fixes
-from an independent review (section 5, "The rebase"). Section 6 gives the history.
+The code on this branch is **r6**: v20 rebased onto upstream `main` `4730ebd`, plus the fixes
+from an independent review and from an image check (section 5, "The rebase"). Section 6
+gives the history.
 
 **Scope.** This branch fixes issue 554 and the regressions that the fix causes. Problems that
 `main` also has are for later pull requests (section 8), for example boxes above a table that
@@ -427,16 +428,26 @@ span code. The JSON kind of a table with spans is now `merged_table`.
 - A merged group without text stays plain cells (review finding 5).
 - `run_filled_cells` counts covered cells as filled (review finding 6).
 
-**Results against the new `main`** (`results/compare_rebase_r4.txt`,
-`results/official_scores_rebase_r4.txt`):
+**Fixes after an image check of the r4 losses** (`df18a05`, `6fd6563`):
+- The global ruled-table pass printed the table of a run but not its interstitials, so a
+  caption that `take_title_rows` moved out was lost (`canada--10_RC1--p10`: name and email;
+  `uk--20_PA1P--p18`: questions 7.1 and 7.2 with their ticks). The captions now print.
+- Three decisions downstream read the cells, and a merged cell keeps the whole text of a row.
+  The prose test and the 70% text test now use the build without merges, and
+  `merge_table_runs` uses its filled-cell count (`TableRun::filled_without_merges`). Before,
+  a frame around a whole form (`japan--11_ISA_COE--p1`) won against the real table and cut the
+  form into column strips. The finding-6 change of `run_filled_cells` is removed again.
 
-| Benchmark | new main | r4 | Change |
+**Results against the new `main`** (`results/compare_rebase_r6.txt`,
+`results/official_scores_rebase_r6.txt`):
+
+| Benchmark | new main | r6 | Change |
 |---|---|---|---|
-| ParseBench-2 overall | 0.4673 | 0.4716 | +0.0043 |
-| ParseBench-2 tables dimension | 0.3592 | 0.3767 | +0.0175 |
-| ParseBench-2 forms dimension | 0.7170 | 0.7241 | +0.0072 |
-| Held-out table pages, per page | | | +0.0149 [+0.0095, +0.0208], 119 better, 14 worse |
-| v1 table pages, per page | | | +0.0228 [+0.0151, +0.0313], 54 better, 3 worse |
+| ParseBench-2 overall | 0.4673 | 0.4714 | +0.0042 |
+| ParseBench-2 tables dimension | 0.3592 | 0.3763 | +0.0171 |
+| ParseBench-2 forms dimension | 0.7170 | 0.7238 | +0.0068 |
+| Held-out table pages, per page | | | +0.0148 [+0.0091, +0.0208], 119 better, 14 worse |
+| v1 table pages, per page | | | +0.0220 [+0.0146, +0.0303], 53 better, 3 worse |
 | olmOCR table tests passed | 536 / 1,022 | 543 / 1,022 | +7 (9 gained, 2 lost) |
 | olmOCR headers and footers | 427 / 760 | 425 / 760 | -2 |
 | opendataloader overall | 0.8867 | 0.8866 | -0.0001 |
@@ -450,8 +461,9 @@ The olmOCR tests that fail only on the branch:
   of `31d7` has 5 columns (it had 9 on `a684a4a`), and the test heading is a section label. In
   `f850354f`, three tables share one grid in both outputs.
 
-`underline/case-0208`: neutral. The branch gives headings in reading order where `main` gives a
-false table, but the heading output has no underline marks.
+All 26 ParseBench pages that score lower have a verdict in `verdicts.tsv`: 18 scorer, 5 neutral,
+1 `main` bug, and 2 real: `dense_table_443` (-0.001) and `dense_table_157` (-0.009, two group
+headers in one cell across a drawn rule, and "% Change" split).
 
 ## 6. Version history
 
@@ -490,8 +502,9 @@ false table, but the heading output has no underline marks.
 - **v18 to v20.** The title rule (12f). v18 moves every title out of the table, v19 keeps every
   title in it, and v20 decides from the geometry. v20 has the best score on all three
   benchmarks.
-- **r1 to r4.** The rebase onto `4730ebd` (r1), the review fixes (r2), and two corrections of the
-  joined-run rule (r3, r4). See section 5.
+- **r1 to r6.** The rebase onto `4730ebd` (r1), the review fixes (r2), two corrections of the
+  joined-run rule (r3, r4), the captions of the global ruled pass (r5), and the table decisions
+  of `main` for merged tables (r6). See section 5.
 
 ## 7. The issue PDFs on the branch
 
@@ -507,6 +520,9 @@ false table, but the heading output has no underline marks.
 
 1. Done: the rebase is on `fix/ruled-colspan-rebase` (section 5).
 2a. Squash the code commits into one or two before the pull request.
+2c. `dense_table_157`: a group-header row merges two groups across a drawn rule. Find out why
+    the rule does not count (coverage of the row band, or the rule's x).
+2d. Add tests for the caption of the global ruled pass and for `filled_without_merges`.
 2b. Review findings not done: 4 (only the top run of left-aligned rows is a caption), 7 (the two
     header folds give different results for a group label), 8 (the bottom header row change also
     applies to tables without merges; say so in the PR), 10 (quality: three definitions of

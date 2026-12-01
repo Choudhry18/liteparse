@@ -59,3 +59,12 @@ layout/markdown_block_layout__layout_0055_2005-q2-presentation_p21	scorer (branc
 dense_tables/dense_table_272	neutral
 underline/case-0208-5fd2c6a2edc6	neutral
 dense_tables/dense_table_197	real regression (fixed in r2)
+forms/filled__uk--28_IHT400--p6__typed	scorer (branch reads better)
+forms/filled__japan--11_ISA_COE--p1__typed	real regression (fixed in r6)
+charts/CleanEnergyMarketMonitorMarch2024_p19	neutral
+tables/JNPR.2011.page_82.pdf_110673_page1	neutral
+forms/filled__canada--10_RC1--p10__typed	real regression (fixed in r5)
+forms/filled__france--47_cerfa_16041--p2__typed	scorer (branch reads better)
+forms/filled__uk--20_PA1P--p18__typed	real regression (fixed in r5)
+dense_tables/dense_table_157	real regression (small)
+fillable_forms/Personal_Financial_Statement-2021_11_10__p1	scorer (branch reads better)
