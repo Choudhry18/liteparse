@@ -42,7 +42,8 @@ Each rule below comes from a regression that we found on ParseBench or in a revi
 | **Gap test.** Text near a boundary is not enough: a word must cover it, or the gap must be small. | Separate amounts that join (`$ (32,766) $ (16,634)` on USPS 10-K p49). |
 | **Number guard.** A merge is cancelled when it joins two separate numbers that each align with numbers in other rows. A digit-group space (`10 000`) stays one number. | Values from different columns in one cell (`533,324,048 533,324,046 ...`). |
 | **Joined-run guard.** A merge is cancelled when the boundary falls in the gap between two words, one word is a number that aligns with numbers in other rows, and the other word aligns with a one-column value in 2 other rows. | A label that runs into its value cell (`Accounts receivable, net 1,234`). |
-| **Growth stops at text.** A merged cell grows only into empty cells. | Labels joined through an empty cell (`All Sectors` plus four sector labels). |
+| **Growth stops at text.** A merged cell grows only into empty cells. An empty cell that two merged cells reach goes to neither. | Labels joined through empty cells (`All Sectors` plus four sector labels; "Current Factor Amt" and "Proposed Factor Amt" on `dense_table_157`). |
+| **Short rows keep their rules.** The band of a row loses a margin of at most a quarter of the row height. | A row under 6pt where no drawn rule counted (`dense_table_157`). |
 | **Lines outside the grid make no merge.** | Empty spanning cells from text that starts left of the grid. |
 
 ## Header passes
@@ -54,14 +55,18 @@ Merges change what the header passes see. These rules keep the header correct:
 - When a table repeats its header, the group-label row above the repeat moves with it.
 - A merged note row is not a data row. Before, a note row at the bottom made all data rows into
   one header (Coca-Cola 10-K p48).
-- The bottom header row takes the split cells, because one text run can hold several labels
-  ("Starter Growth Scale").
+- The bottom header row takes the split cells when its band has a merged cell, because one text
+  run can hold several labels ("Starter Growth Scale"). A band without merges reads as on
+  `main`.
 - A label covers all columns of its group only when drawn rules bound the group.
 - A row more than 3 times the median row height is a paragraph, not a group label (a 10-K
   cover page inside a grid).
 - A line stays with the table only when a cell holds its source text. Before, a repeated word
   in a folded header could make a line below the table look taken, and the line was lost.
 - A row at the top of the table with one cell over all columns is a title, not a group label.
+  When a section row comes lower in the grid, the top row is the first section row, and it
+  stays in the table. A full-width row at the bottom is a note, not a section row. The column
+  labels under a title stay header rows when each column holds its own label.
   It stays out of the header fold, so it is not copied into each column label ("CANTEEN ROSTER
   ... Tue 26th"). A caption runs along the table (60% of its width or more, or it starts at the
   left edge), and it prints as a paragraph above the table. This also applies to the tables of
@@ -74,7 +79,7 @@ All runs use one `main` binary (`4730ebd`) and one binary of this PR, with `--no
 
 | Benchmark | Score | main | this PR | Change |
 |---|---|---|---|---|
-| ParseBench-2 (4,317 pages) | Official overall | 0.4673 | 0.4714 | **+0.0042** |
+| ParseBench-2 (4,317 pages) | Official overall | 0.4673 | 0.4716 | **+0.0043** |
 | olmOCR-bench (1,403 pages) | Table tests passed | 536 / 1,022 | 543 / 1,022 | **+7** (9 gained, 2 lost) |
 | olmOCR-bench | Headers and footers | 427 / 760 | 425 / 760 | -2 |
 | olmOCR-bench | The other 4 categories | | | the same |
@@ -85,13 +90,13 @@ All runs use one `main` binary (`4730ebd`) and one binary of this PR, with `--no
 
 | Dimension | main | this PR | Change |
 |---|---|---|---|
-| Tables | 0.3592 | 0.3763 | +0.0171 |
-| Forms | 0.7170 | 0.7238 | +0.0068 |
+| Tables | 0.3592 | 0.3767 | +0.0175 |
+| Forms | 0.7170 | 0.7240 | +0.0070 |
 | Text | 0.5495 | 0.5499 | +0.0004 |
 | Formatting | 0.6866 | 0.6873 | +0.0007 |
 | Layout | 0.4806 | 0.4805 | -0.0000 |
-| Charts | 0.0108 | 0.0107 | -0.0001 |
-| **Overall** | **0.4673** | **0.4714** | **+0.0042** |
+| Charts | 0.0108 | 0.0109 | +0.0001 |
+| **Overall** | **0.4673** | **0.4716** | **+0.0043** |
 
 The score is `table_next` for tables and `forms_v2` for forms. The "all pages" columns are the
 official subset scores. For the 4 table subsets that are new in ParseBench-2, the change per
@@ -101,13 +106,13 @@ interval of the mean change per page.
 | Subset | Pages | main, all pages | this PR, all pages | Change per page | Better / worse |
 |---|---|---|---|---|---|
 | `complex_table_headers` | 149 | 0.0522 | 0.0541 | | |
-| `financial_tables` | 319 | 0.2691 | 0.2807 | | |
-| `insurance_filing_tables` | 412 | 0.3575 | 0.3903 | | |
-| `dense_tables` | 373 | 0.4708 | 0.4732 | | |
-| The 4 subsets above, pages not in v1 | 1,239 | | | +0.0148 [+0.0091, +0.0208] | 119 / 14 |
-| `tables` (the ParseBench v1 pages) | 500 | 0.4309 | 0.4530 | +0.0220 [+0.0146, +0.0303] | 53 / 3 |
-| `forms` | 500 | 0.6930 | 0.7004 | +0.0074 [+0.0047, +0.0104] | 52 / 5 |
-| `fillable_forms` | 100 | 0.8849 | 0.8882 | +0.0033 [+0.0010, +0.0063] | 10 / 1 |
+| `financial_tables` | 319 | 0.2691 | 0.2795 | | |
+| `insurance_filing_tables` | 412 | 0.3575 | 0.3891 | | |
+| `dense_tables` | 373 | 0.4708 | 0.4759 | | |
+| The 4 subsets above, pages not in v1 | 1,239 | | | +0.0149 [+0.0092, +0.0209] | 121 / 13 |
+| `tables` (the ParseBench v1 pages) | 500 | 0.4309 | 0.4538 | +0.0228 [+0.0152, +0.0317] | 53 / 3 |
+| `forms` | 500 | 0.6930 | 0.7005 | +0.0075 [+0.0049, +0.0105] | 53 / 5 |
+| `fillable_forms` | 100 | 0.8849 | 0.8882 | +0.0033 [+0.0010, +0.0064] | 10 / 1 |
 | `strikeout` | 128 | | | +0.0106 | 3 / 0 |
 | `underline` | 125 | | | 0.0000 | 0 / 0 |
 | `text`, `charts`, `layout`, `headings` | 1,711 | | | about 0 | |
@@ -144,10 +149,9 @@ human-verified. For the ParseBench-2 subsets, the dataset gives review tags only
 `dense_tables`: 17 of 373 pages have `gt_reviewed`, and 281 have only `gt_draft`. The other
 subsets have no review tag.
 
-We compared each ParseBench page that scores lower with an image of the page. Of the 26 pages,
-18 read better with this PR, 5 are neutral, 1 is wrong on `main` too, and 2 read worse (see
-the known limitations). On the 18 pages, the score drop comes from how the scorer reads the
-output:
+We compared each ParseBench page that scores lower with an image of the page. Of the 24 pages,
+18 read better with this PR, 4 are neutral, and 2 are wrong on `main` too. None reads worse.
+On the 18 pages, the score drop comes from how the scorer reads the output:
 
 - **Side-by-side tables** (`dense_table_289`, `dense_table_290`: 0.93 to 0; `dense_table_041`).
   The page has three tax tables side by side. Both `main` and this PR give one wide table. The
@@ -174,22 +178,17 @@ output:
 - **Form grids that are wrong on `main` too.** On 8 form pages, `main` and this PR are both
   wrong at the same field, in different ways. For example, a span can cross a box edge that is
   not a grid boundary.
-- **Two pages read worse:**
-  - `dense_table_157` (0.949 to 0.940): one group-header cell spans two groups across a drawn
-    rule ("Current Factor Amt Proposed Factor Amt"), and "% Change" is split.
-  - `dense_table_443` (tracked changes, 0.001 to 0): the header fold changes the row count that
-    `merge_continuation_rows` uses, so it joins separate rows.
 
 - **The issue layout.** The body under the framed header in the issue PDF is now in reading
   order, but it is one spanning cell. It does not become headings and paragraphs.
 
 ## Tests
 
-- 17 synthetic-PDF tests in `crates/liteparse/tests/ruled_colspan.rs`. They cover four drawing
+- 18 synthetic-PDF tests in `crates/liteparse/tests/ruled_colspan.rs`. They cover four drawing
   styles of section rows, the issue frame, partial merges, header-only dividers, text runs
   across drawn rules, aligned numbers, repeated group headers, a merged note row under data
   rows, a header text run over narrow columns, a caption over all columns, a short title over
-  all columns, a title above a repeated header, and two joined-run cases. Each new test fails
+  all columns, a title above a repeated header, section rows, and two joined-run cases. Each new test fails
   without its fix.
 - `cargo fmt` is clean. `cargo clippy` gives no new warnings.
 - All other tests pass, except 3 tests that convert a `.doc` file. They need LibreOffice,

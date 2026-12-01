@@ -3,7 +3,7 @@
 Work notes for https://github.com/run-llama/liteparse/issues/554.
 Branch: `fix/ruled-colspan-rebase`, based on upstream `main` at `4730ebd`. The older branch
 `fix/ruled-colspan-missing-vrule` (based on `a684a4a`, v2.20.0) holds the history up to v20.
-The code on this branch is **r6**: v20 rebased onto upstream `main` `4730ebd`, plus the fixes
+The code on this branch is **r9**: v20 rebased onto upstream `main` `4730ebd`, plus the fixes
 from an independent review and from an image check (section 5, "The rebase"). Section 6
 gives the history.
 
@@ -438,16 +438,34 @@ span code. The JSON kind of a table with spans is now `merged_table`.
   a frame around a whole form (`japan--11_ISA_COE--p1`) won against the real table and cut the
   form into column strips. The finding-6 change of `run_filled_cells` is removed again.
 
-**Results against the new `main`** (`results/compare_rebase_r6.txt`,
-`results/official_scores_rebase_r6.txt`):
+**Fixes for review findings 4 and 8, and for `dense_table_157`** (`808d824`, r7 to r9):
+- Finding 4. A top title is a caption only when no section row comes lower in the grid. A
+  full-width row with a row of cells below it is a section row; a note at the bottom is not
+  (olmOCR `2d071f…_pg8` lost its caption before this second rule). The rows under a title stay
+  header rows (`Cell::header`) when they are rows of column labels (`is_column_label_row`). A
+  form row under a title stays a body row (`c48887f5bb895ac2_p8` fell from 0.825 to 0 before
+  this test).
+- Finding 8. The bottom row of a folded header band reads the split grid only when the band has
+  a merged cell.
+- `dense_table_157`, traced by a subagent. `colspan_mask` shrank each row band by 3pt on each
+  side, so a row under 6pt had no band and no boundary counted as ruled. The margin is now at
+  most a quarter of the row height. Also, an empty cell that two merged groups reach goes to
+  neither group. Before, "Current Factor Amt" and "Proposed Factor Amt" grew towards each other
+  through the empty cells and joined. Now each group covers its own 7 columns.
+- Side effects that were checked against page images: `currency-2026-08-13_page1` (0.24 to 0,
+  the panel sentences are now whole, verdict scorer) and `1fea2f2540c835bf_p1` (0.756 to 0.262,
+  the box-above-table bug of `main`, and the HTML table has no header row).
 
-| Benchmark | new main | r6 | Change |
+**Results against the new `main`** (`results/compare_rebase_r9.txt`,
+`results/official_scores_rebase_r9.txt`):
+
+| Benchmark | new main | r9 | Change |
 |---|---|---|---|
-| ParseBench-2 overall | 0.4673 | 0.4714 | +0.0042 |
-| ParseBench-2 tables dimension | 0.3592 | 0.3763 | +0.0171 |
-| ParseBench-2 forms dimension | 0.7170 | 0.7238 | +0.0068 |
-| Held-out table pages, per page | | | +0.0148 [+0.0091, +0.0208], 119 better, 14 worse |
-| v1 table pages, per page | | | +0.0220 [+0.0146, +0.0303], 53 better, 3 worse |
+| ParseBench-2 overall | 0.4673 | 0.4716 | +0.0043 |
+| ParseBench-2 tables dimension | 0.3592 | 0.3767 | +0.0175 |
+| ParseBench-2 forms dimension | 0.7170 | 0.7240 | +0.0070 |
+| Held-out table pages, per page | | | +0.0149 [+0.0092, +0.0209], 121 better, 13 worse |
+| v1 table pages, per page | | | +0.0228 [+0.0152, +0.0317], 53 better, 3 worse |
 | olmOCR table tests passed | 536 / 1,022 | 543 / 1,022 | +7 (9 gained, 2 lost) |
 | olmOCR headers and footers | 427 / 760 | 425 / 760 | -2 |
 | opendataloader overall | 0.8867 | 0.8866 | -0.0001 |
@@ -461,9 +479,10 @@ The olmOCR tests that fail only on the branch:
   of `31d7` has 5 columns (it had 9 on `a684a4a`), and the test heading is a section label. In
   `f850354f`, three tables share one grid in both outputs.
 
-All 26 ParseBench pages that score lower have a verdict in `verdicts.tsv`: 18 scorer, 5 neutral,
-1 `main` bug, and 2 real: `dense_table_443` (-0.001) and `dense_table_157` (-0.009, two group
-headers in one cell across a drawn rule, and "% Change" split).
+All 24 ParseBench pages that score lower on r9 have a verdict in `verdicts.tsv`: 18 scorer,
+4 neutral, 2 `main` bugs, and no real regression. `dense_table_443` and `dense_table_157` no
+longer score lower. On `dense_table_157`, "% Change" still covers 2 of its 7 columns, the same as
+on `main`.
 
 ## 6. Version history
 
@@ -504,7 +523,8 @@ headers in one cell across a drawn rule, and "% Change" split).
   benchmarks.
 - **r1 to r6.** The rebase onto `4730ebd` (r1), the review fixes (r2), two corrections of the
   joined-run rule (r3, r4), the captions of the global ruled pass (r5), and the table decisions
-  of `main` for merged tables (r6). See section 5.
+  of `main` for merged tables (r6), and the fixes for review findings 4 and 8 and for short rows
+  and group growth (r7 to r9). See section 5.
 
 ## 7. The issue PDFs on the branch
 
@@ -520,13 +540,12 @@ headers in one cell across a drawn rule, and "% Change" split).
 
 1. Done: the rebase is on `fix/ruled-colspan-rebase` (section 5).
 2a. Squash the code commits into one or two before the pull request.
-2c. `dense_table_157`: a group-header row merges two groups across a drawn rule. Find out why
-    the rule does not count (coverage of the row band, or the rule's x).
-2d. Add tests for the caption of the global ruled pass and for `filled_without_merges`.
-2b. Review findings not done: 4 (only the top run of left-aligned rows is a caption), 7 (the two
-    header folds give different results for a group label), 8 (the bottom header row change also
-    applies to tables without merges; say so in the PR), 10 (quality: three definitions of
-    "group label", the long `finish` closure, no unit tests of the helpers).
+2c. Done: `dense_table_157` (r8).
+2d. Add tests for the caption of the global ruled pass, for `filled_without_merges`, for a row
+    under 6pt, and for two groups that grow towards each other.
+2b. Review findings not done: 7 (the two header folds give different results for a group
+    label) and 10 (quality: three definitions of "group label", the long `finish` closure, no
+    unit tests of the helpers). Findings 4 and 8 are done (r9).
 2. Drop the `notes:` commits from the branch.
 3. Get a code review of the v12 to v17 changes. No one other than the author has read them.
 4. Done: olmOCR-bench and opendataloader-bench ran (section 5).
