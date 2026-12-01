@@ -14,8 +14,8 @@ such a row give the same output as before.
   split (`merge_spanned_tables`). So the markdown renders it as an HTML `<table>` with
   `colspan`, `table_fix` cleans it up through its span path, and `--extract-blocks` writes it
   as kind `merged_table`. Tables without a spanning cell are the same as on `main`.
-- Plain text and default `--format json` do not change. They were the same on all 1,753
-  ParseBench-2 table pages.
+- Plain text and default `--format json` do not change. They are byte-identical on all 4,296
+  ParseBench-2 PDFs.
 
 ## Strategy
 
@@ -137,10 +137,9 @@ for every tool, so they count as 0, as in the README.
 - opendataloader-bench: one document loses (`01030000000150`, where `main` also cuts the
   "Competence Statement" row).
 
-**Speed:** on 240 random table and form pages, the total time goes up by about 1% (3.06 s to
-3.11 s; a `main` against `main` run gives +0.5%). That is about 0.15 ms on a 12 ms page. Most
-of it is the second build of a table that has a merge. Stress pages with 40,000 strokes take
-the same time. This was measured before the title rule, which adds one pass over the top rows.
+**Speed:** on 300 random table and form pages, the total time goes up by about 3% (1.39 s to
+1.43 s, the median of 3 rounds). That is about 0.15 ms per page. Most of it is the second build
+of a table that has a merge.
 
 ## Losses that come from the measurement
 
@@ -190,7 +189,8 @@ On the 18 pages, the score drop comes from how the scorer reads the output:
   rows, a header text run over narrow columns, a caption over all columns, a short title over
   all columns, a title above a repeated header, section rows, and two joined-run cases. Each new test fails
   without its fix.
-- `cargo fmt` is clean. `cargo clippy` gives no new warnings.
+- `cargo fmt` is clean. `cargo clippy` gives no new warnings. `cargo check --workspace
+  --all-targets` passes, and `liteparse-wasm` compiles for `wasm32-unknown-unknown`.
 - All other tests pass, except 3 tests that convert a `.doc` file. They need LibreOffice,
   and the test machine does not have it.
 
