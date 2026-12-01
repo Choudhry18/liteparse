@@ -856,3 +856,86 @@ async fn title_above_a_repeated_header_does_not_fold_into_its_labels() {
         "the title is in the output:\n{md}"
     );
 }
+
+/// A ruled frame with horizontal rules at each row and vertical rules at `xs`
+/// in `ruled_rows` only. The caller places the text.
+fn grid_at(xs: &[f32], n: usize, ruled_rows: &[usize]) -> Page {
+    let mut p = Page::new();
+    let last = xs.len() - 1;
+    for r in 0..=n {
+        p.line(xs[0], row_y(r).0, xs[last], row_y(r).0);
+    }
+    p.line(xs[0], GRID_TOP, xs[0], row_y(n).0);
+    p.line(xs[last], GRID_TOP, xs[last], row_y(n).0);
+    for &r in ruled_rows {
+        let (y0, y1) = row_y(r);
+        for x in &xs[1..last] {
+            p.line(*x, y0, *x, y1);
+        }
+    }
+    p
+}
+
+#[tokio::test]
+async fn wide_value_does_not_spread_into_an_empty_column() {
+    // Only the header row has interior rules. A wide value in the 2023
+    // column runs left past the boundary into the empty Note cell. A value
+    // stays in one column, as on `main`.
+    const X: [f32; 6] = [57.0, 200.0, 230.0, 300.0, 370.0, 440.0];
+    let rows: [[&str; 5]; 4] = [
+        ["Item", "Note", "2023", "2022", "2021"],
+        ["Revenue", "1", "1,000", "900", "800"],
+        ["Costs", "2", "(400)", "(350)", "(300)"],
+        ["Grand total", "", "(1,234,567,890)", "1,000", "900"],
+    ];
+    let mut p = grid_at(&X, rows.len(), &[0]);
+    for (r, row) in rows.iter().enumerate() {
+        let baseline = row_y(r).0 + 15.0;
+        for (c, s) in row.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
+            if c >= 2 {
+                // Right-aligned. Helvetica 10pt digits are 5.56pt wide.
+                p.text(X[c + 1] - 4.0 - s.len() as f32 * 5.56, baseline, s, r == 0);
+            } else {
+                p.text(X[c] + 4.0, baseline, s, r == 0);
+            }
+        }
+    }
+    let result = parse(p).await;
+    let md = markdown(&result);
+    assert!(
+        md.contains("(1,234,567,890)"),
+        "the value is in the output:\n{md}"
+    );
+    assert!(
+        !md.contains("colspan"),
+        "the value must not span columns:\n{md}"
+    );
+}
+
+#[tokio::test]
+async fn year_label_over_a_value_and_its_percent_column_spans_both() {
+    // Columns: label | value | % | value | %. The body rows have all the
+    // interior rules, and the header row has none. Each year label runs
+    // across the boundary between a value column and its "%" column. A year
+    // is a label, not a value, so it spans both columns, although no drawn
+    // rule closes its group.
+    const X: [f32; 6] = [57.0, 200.0, 250.0, 290.0, 390.0, 430.0];
+    let mut p = grid_at(&X, 3, &[1, 2]);
+    let b = |r: usize| row_y(r).0 + 15.0;
+    p.text(61.0, b(0), "Year Ended", false);
+    p.text(238.0, b(0), "2024", true);
+    p.text(378.0, b(0), "2023", true);
+    for (r, label, v1, v2) in [(1, "Concentrate", "85", "83"), (2, "Finished", "15", "17")] {
+        p.text(61.0, b(r), label, false);
+        p.text(246.0 - v1.len() as f32 * 5.56, b(r), v1, false);
+        p.text(254.0, b(r), "%", false);
+        p.text(386.0 - v2.len() as f32 * 5.56, b(r), v2, false);
+        p.text(394.0, b(r), "%", false);
+    }
+    let result = parse(p).await;
+    let md = markdown(&result);
+    assert!(
+        md.contains("colspan=\"2\">2023") && md.contains("colspan=\"2\">2024"),
+        "each year spans its value and percent columns:\n{md}"
+    );
+}

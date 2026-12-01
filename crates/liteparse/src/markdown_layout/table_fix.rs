@@ -95,10 +95,33 @@ pub(super) fn fix_block(block: &mut Block) {
     }
 }
 
-/// Turn each table with covered cells into a merged table, and apply the
-/// clean-up of `fix_block` to it. Its covered cells are the spans of the
-/// merged table.
-pub fn merge_spanned_tables(blocks: Vec<PositionedBlock>) -> Vec<PositionedBlock> {
+/// True for a plain table with a covered cell. `fix_block` and
+/// `decorate_table_cells` skip such a table until `merge_spanned_tables`.
+pub(super) fn has_covered_cells(block: &Block) -> bool {
+    matches!(block, Block::Table { header, rows }
+        if header.iter().chain(rows.iter()).flatten().any(|c| c.covered))
+}
+
+/// Mark each cell of a table for `merge_spanned_tables` (`Cell::deferred_fix`).
+pub(super) fn defer_fix(block: &mut Block) {
+    if let Block::Table { header, rows } = block {
+        for cell in header.iter_mut().chain(rows.iter_mut()).flatten() {
+            cell.deferred_fix = true;
+        }
+    }
+}
+
+/// Turn each table with covered cells into a merged table, apply the
+/// clean-up of `fix_block` to it, and then the decorations of
+/// `decorate_table_cells`, in the same order as for other tables. Its covered
+/// cells are the spans of the merged table. When the clean-up leaves no span
+/// and at most one header row, the table goes back to a plain table, so it
+/// renders as on `main`. A part of a split table without covered cells
+/// (`Cell::deferred_fix`) gets the clean-up and decorations as a plain table.
+pub fn merge_spanned_tables(
+    blocks: Vec<PositionedBlock>,
+    items: &[crate::types::TextItem],
+) -> Vec<PositionedBlock> {
     blocks
         .into_iter()
         .map(|mut pb| {
@@ -108,10 +131,57 @@ pub fn merge_spanned_tables(blocks: Vec<PositionedBlock>) -> Vec<PositionedBlock
             {
                 pb.block = Block::MergedTable { rows, header_rows };
                 fix_block(&mut pb.block);
+                unspan_plain_table(&mut pb.block);
+                decorate_table_cells(&mut pb.block, items);
+            } else if let Block::Table { header, rows } = &mut pb.block
+                && header
+                    .iter()
+                    .chain(rows.iter())
+                    .flatten()
+                    .any(|c| c.deferred_fix)
+            {
+                for cell in header.iter_mut().chain(rows.iter_mut()).flatten() {
+                    cell.deferred_fix = false;
+                }
+                fix_block(&mut pb.block);
+                decorate_table_cells(&mut pb.block, items);
             }
             pb
         })
         .collect()
+}
+
+/// Turn a merged table with no span and at most one header row back into a
+/// plain table.
+fn unspan_plain_table(block: &mut Block) {
+    let Block::MergedTable { rows, header_rows } = block else {
+        return;
+    };
+    let plain = rows
+        .iter()
+        .flatten()
+        .all(|c| c.colspan <= 1 && c.rowspan <= 1);
+    if !plain || *header_rows > 1 {
+        return;
+    }
+    let mut cells: Vec<Vec<Cell>> = rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|c| Cell {
+                    text: c.text.clone(),
+                    bbox: c.bbox.clone(),
+                    text_item_indices: c.text_item_indices.clone(),
+                    ..Cell::default()
+                })
+                .collect()
+        })
+        .collect();
+    let header = (*header_rows == 1 && !cells.is_empty()).then(|| cells.remove(0));
+    *block = Block::Table {
+        header,
+        rows: cells,
+    };
 }
 
 /// Apply underline (`<u>…</u>`) and strikethrough (`~~…~~`) decorations from
@@ -889,6 +959,36 @@ pub(super) fn absorb_header_band(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merged_table_without_spans_goes_back_to_a_plain_table() {
+        let mut b = Block::MergedTable {
+            rows: vec![vec![sc("Item"), sc("2024")], vec![sc("Cash"), sc("10")]],
+            header_rows: 1,
+        };
+        unspan_plain_table(&mut b);
+        let Block::Table { header, rows } = &b else {
+            panic!("a plain table: {b:?}");
+        };
+        assert_eq!(header.as_ref().map(|h| h[1].text.as_str()), Some("2024"));
+        assert_eq!(rows.len(), 1);
+        // A table with a span stays merged.
+        let mut wide = sc("Total");
+        wide.colspan = 2;
+        let mut b = Block::MergedTable {
+            rows: vec![vec![sc("Item"), sc("2024")], vec![wide]],
+            header_rows: 1,
+        };
+        unspan_plain_table(&mut b);
+        assert!(matches!(b, Block::MergedTable { .. }));
+        // A table without a header row also goes back to a plain table.
+        let mut b = Block::MergedTable {
+            rows: vec![vec![sc("Cash"), sc("10")]],
+            header_rows: 0,
+        };
+        unspan_plain_table(&mut b);
+        assert!(matches!(b, Block::Table { header: None, .. }));
+    }
 
     fn sc(t: &str) -> SpanCell {
         SpanCell {

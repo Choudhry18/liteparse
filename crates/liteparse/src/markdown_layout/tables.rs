@@ -4948,7 +4948,10 @@ fn colspan_mask(
                 mask[r][k] = true;
             }
         }
-        unmerge_glued_numbers(&mut mask[r], r, xs, &row_words, dbg);
+        let edge_ruled: Vec<bool> = (0..=n_cols)
+            .map(|k| k == 0 || k == n_cols || ruled(r, k))
+            .collect();
+        unmerge_glued_numbers(&mut mask[r], r, xs, &row_words, &edge_ruled, dbg);
         let mut head = 0;
         while head < n_cols {
             let mut end = head;
@@ -5082,6 +5085,23 @@ fn is_digit_group_pair(a: &RowWord, b: &RowWord) -> bool {
         && frac.chars().all(|c| c.is_ascii_digit())
 }
 
+/// True for a year with an optional footnote mark: "2023", "2024(1)(5)",
+/// "2022*". See `unmerge_glued_numbers`.
+fn is_year_label(text: &str) -> bool {
+    let t = text.trim();
+    let digits: String = t.chars().take(4).collect();
+    let rest = &t[digits.len()..];
+    digits.len() == 4
+        && digits.chars().all(|c| c.is_ascii_digit())
+        && (digits.starts_with("19") || digits.starts_with("20"))
+        && rest.chars().next().is_none_or(|c| {
+            matches!(
+                c,
+                '(' | '*' | '\u{2020}' | '\u{2021}' | '\u{b9}' | '\u{b2}' | '\u{b3}'
+            )
+        })
+}
+
 /// Cancel each merged group of row `r` that would put two separate values
 /// into one cell.
 ///
@@ -5100,11 +5120,18 @@ fn is_digit_group_pair(a: &RowWord, b: &RowWord) -> bool {
 ///
 /// A lone currency sign belongs to the number after it. Such a group was a
 /// merge of real columns, so its boundaries stay cell edges.
+///
+/// A group that holds only numbers and currency signs is a value, and a value
+/// stays in one column, as on `main` ("$ (1) $" | "343" was wrong). It merges
+/// only when drawn rules close the group on both sides (`edge_ruled`, one flag
+/// for each boundary `xs[k]`). A year label over its sub-columns ("2023" over
+/// a value and a "%" column, `is_year_label`) is not a value.
 fn unmerge_glued_numbers(
     row_mask: &mut [bool],
     r: usize,
     xs: &[f32],
     row_words: &[Vec<RowWord>],
+    edge_ruled: &[bool],
     dbg: bool,
 ) {
     const ALIGN_PT: f32 = 2.5;
@@ -5150,14 +5177,28 @@ fn unmerge_glued_numbers(
             g1 += 1;
         }
         let (lo, hi) = (xs[g0], xs[g1 + 1]);
-        let mut words: Vec<&RowWord> = row_words[r]
+        let mut all_words: Vec<&RowWord> = row_words[r]
             .iter()
             .filter(|w| {
                 let cx = (w.x0 + w.x1) * 0.5;
-                cx >= lo && cx <= hi && !currency(w)
+                cx >= lo && cx <= hi
             })
             .collect();
-        words.sort_by(|a, b| a.line.cmp(&b.line).then(a.x0.total_cmp(&b.x0)));
+        all_words.sort_by(|a, b| a.line.cmp(&b.line).then(a.x0.total_cmp(&b.x0)));
+        let value_only = all_words.iter().any(|w| w.is_number())
+            && all_words.iter().all(|w| w.is_number() || currency(w))
+            && !(all_words.len() == 1 && is_year_label(&all_words[0].text));
+        if value_only && !(edge_ruled[g0] && edge_ruled[g1 + 1]) {
+            if dbg {
+                eprintln!("[ruled]   colspan row {r}: unmerge columns {g0}..={g1}, a value only");
+            }
+            for m in &mut row_mask[g0 + 1..=g1] {
+                *m = false;
+            }
+            c = g1 + 1;
+            continue;
+        }
+        let words: Vec<&RowWord> = all_words.iter().copied().filter(|w| !currency(w)).collect();
         // A column boundary of the group falls in the gap between `a` and `b`.
         let gap_on_boundary = |a: &RowWord, b: &RowWord| {
             (g0 + 1..=g1).any(|k| a.x1 <= xs[k] + 1.0 && b.x0 >= xs[k] - 1.0)

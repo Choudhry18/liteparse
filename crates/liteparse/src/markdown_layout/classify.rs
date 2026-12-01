@@ -689,8 +689,14 @@ pub fn classify_page_with_filters(
     // detection and cross-column paragraph continuation.
     let mut blocks = stitch_regions(blocks, &region_boundaries);
     for b in blocks.iter_mut() {
-        super::table_fix::fix_block(&mut b.block);
-        super::table_fix::decorate_table_cells(&mut b.block, &page.text_items);
+        // A table with covered cells gets its clean-up and its decorations in
+        // `merge_spanned_tables`, after the repeated-header split.
+        if super::table_fix::has_covered_cells(&b.block) {
+            super::table_fix::defer_fix(&mut b.block);
+        } else {
+            super::table_fix::fix_block(&mut b.block);
+            super::table_fix::decorate_table_cells(&mut b.block, &page.text_items);
+        }
     }
     blocks.extend(footer_lines.iter().map(|line| {
         PositionedBlock::sourced(
