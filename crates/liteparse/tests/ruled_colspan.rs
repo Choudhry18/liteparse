@@ -40,6 +40,14 @@ impl Page {
         );
     }
 
+    /// Text at a font size other than 10pt.
+    fn text_sized(&mut self, x: f32, baseline: f32, s: &str, size: f32) {
+        self.ops += &format!(
+            "BT /F1 {size} Tf {x} {} Td ({s}) Tj ET\n",
+            PAGE_H - baseline
+        );
+    }
+
     fn pdf(self) -> Vec<u8> {
         let objects = [
             "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
@@ -812,7 +820,7 @@ async fn label_that_runs_into_its_value_cell_does_not_merge() {
     // The body has no interior rules. The label of row 1 runs past the
     // boundary at x = 150, and its value sits in the next cell after a wide
     // gap. The row must not merge: a merged cell would join the whole label
-    // and the value. (Without a merge, the cells are the same as on `main`.)
+    // and the value. Without a merge, the row keeps one cell for each column.
     let rows = [
         ["Item", "2024", "2023", "2022", "2021"],
         ["", "", "900", "800", "700"],
@@ -880,7 +888,7 @@ fn grid_at(xs: &[f32], n: usize, ruled_rows: &[usize]) -> Page {
 async fn wide_value_does_not_spread_into_an_empty_column() {
     // Only the header row has interior rules. A wide value in the 2023
     // column runs left past the boundary into the empty Note cell. A value
-    // stays in one column, as on `main`.
+    // stays in one column.
     const X: [f32; 6] = [57.0, 200.0, 230.0, 300.0, 370.0, 440.0];
     let rows: [[&str; 5]; 4] = [
         ["Item", "Note", "2023", "2022", "2021"],
@@ -937,5 +945,104 @@ async fn year_label_over_a_value_and_its_percent_column_spans_both() {
     assert!(
         md.contains("colspan=\"2\">2023") && md.contains("colspan=\"2\">2024"),
         "each year spans its value and percent columns:\n{md}"
+    );
+}
+
+#[tokio::test]
+async fn two_group_labels_do_not_join_through_the_empty_cell_between_them() {
+    // The group-label row has no interior rules. "Current Rates" crosses
+    // x = 220, and "Proposed Rates" crosses x = 400. The cell between them is
+    // empty. Each label can grow into that cell, so it goes to neither label.
+    const X: [f32; 7] = [57.0, 150.0, 220.0, 290.0, 330.0, 400.0, 470.0];
+    let mut p = grid_at(&X, 4, &[1, 2, 3]);
+    let b = |r: usize| row_y(r).0 + 15.0;
+    p.text(61.0, b(0), "Item", true);
+    p.text(185.0, b(0), "Current Rates", true);
+    p.text(365.0, b(0), "Proposed Rates", true);
+    for (c, s) in ["", "Low", "High", "", "Low", "High"].iter().enumerate() {
+        p.text(X[c] + 4.0, b(1), s, true);
+    }
+    for (r, label) in [(2, "Zone A"), (3, "Zone B")] {
+        p.text(61.0, b(r), label, false);
+        for (c, v) in [(1, "1.10"), (2, "1.20"), (4, "1.30"), (5, "1.40")] {
+            p.text(X[c] + 4.0, b(r), v, false);
+        }
+    }
+    let result = parse(p).await;
+    let md = markdown(&result);
+    assert!(
+        md.contains("Current Rates") && md.contains("Proposed Rates"),
+        "both labels are in the output:\n{md}"
+    );
+    assert!(
+        !md.contains("Current Rates Proposed Rates"),
+        "the two labels must not join into one cell:\n{md}"
+    );
+}
+
+#[tokio::test]
+async fn short_row_keeps_its_drawn_rules() {
+    // A row of 5pt has the interior rules drawn. Its small text crosses the
+    // rule at x = 190. A short row keeps a band to test, so the drawn rule
+    // counts and the row does not merge.
+    let ys = [100.0, 122.0, 144.0, 149.0, 171.0, 193.0];
+    let mut p = Page::new();
+    for y in ys {
+        p.line(XS[0], y, XS[3], y);
+    }
+    for x in XS {
+        p.line(x, ys[0], x, ys[5]);
+    }
+    let rows = [
+        ["Item", "Description", "Amount"],
+        ["A-100", "Steel bracket", "12.50"],
+        ["", "", ""],
+        ["A-200", "Copper fitting", "8.75"],
+        ["A-300", "Brass valve", "31.00"],
+    ];
+    for (r, row) in rows.iter().enumerate() {
+        for (x, s) in XS.iter().zip(row).filter(|(_, s)| !s.is_empty()) {
+            p.text(x + 6.0, ys[r] + 15.0, s, r == 0);
+        }
+    }
+    p.text_sized(
+        160.0,
+        ys[2] + 4.0,
+        "small note text that runs across the rule",
+        4.0,
+    );
+    let result = parse(p).await;
+    let md = markdown(&result);
+    assert!(md.contains("small"), "the note is in the output:\n{md}");
+    assert!(
+        !md.contains("colspan"),
+        "the drawn rule in the short row must stop the merge:\n{md}"
+    );
+}
+
+#[tokio::test]
+async fn form_row_under_a_title_stays_a_body_row() {
+    // A short title spans the top row. The bold row below it is a form row,
+    // not a row of column labels: it fills only 2 of the 5 columns. So it
+    // stays a body row, and only the title is a header row.
+    let rows = [
+        ["", "", "", "", ""],
+        ["", "", "", "", ""],
+        ["Morning", "A Smith", "B Jones", "C Brown", "D Green"],
+        ["Afternoon", "E White", "F Black", "G Gray", "H Blue"],
+    ];
+    let mut p = five_column_table(&rows, &[1, 2, 3]);
+    p.text(225.0, row_y(0).0 + 15.0, "Weekly Roster", false);
+    p.text(61.0, row_y(1).0 + 15.0, "Completed by:", true);
+    p.text(154.0, row_y(1).0 + 15.0, "K Gunning", true);
+    let result = parse(p).await;
+    let md = markdown(&result);
+    assert!(
+        md.contains("<th colspan=\"5\">Weekly Roster</th>"),
+        "the title is a header cell:\n{md}"
+    );
+    assert!(
+        md.contains("<td>Completed by:</td>"),
+        "the form row stays a body row:\n{md}"
     );
 }

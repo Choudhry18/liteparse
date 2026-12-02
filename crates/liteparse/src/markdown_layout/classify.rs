@@ -77,10 +77,10 @@ enum Interruption {
     /// A divider rule, carrying the region of the stroke that produced it.
     Hr(crate::types::Rect),
     Figure(crate::types::ImageRef),
-    /// A ruled table detected by the global pass, already fully built, or a
-    /// caption of that table. Emitted at its top-y position like other
-    /// interruptions; its lines were pulled out of the region pipeline so it
-    /// won't be re-detected per-region.
+    /// A ruled table that the global pass built, or a caption of that table.
+    /// The classifier puts it at its top y, the same as other interruptions.
+    /// The global pass removes its lines from the region pipeline, so the
+    /// region pass does not find the table again.
     Table(super::blocks::PositionedBlock),
 }
 
@@ -880,10 +880,15 @@ fn classify_region(
     let heuristic = heuristic_tables_mode(page);
     let ruled_runs = match heuristic {
         // bordered text panels read as ruled tables too: same prose test as the borderless runs
+        // A run with merged cells (`filled_without_merges` is `Some`) passed this
+        // test on its build without merges (see `build_ruled_table_from`). Its
+        // merged cells hold more words, so the test does not read them.
         HeuristicTables::Smart => {
             detect_ruled_tables(lines, rule_segments, page.page_width, page.page_height)
                 .into_iter()
-                .filter(|run| !table_block_is_prose(&run.block))
+                .filter(|run| {
+                    run.filled_without_merges.is_some() || !table_block_is_prose(&run.block)
+                })
                 .collect()
         }
         HeuristicTables::On => {

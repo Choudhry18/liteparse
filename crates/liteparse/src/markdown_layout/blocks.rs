@@ -26,12 +26,14 @@ pub struct Cell {
     /// True for a cell of a header row below the first header row: the column
     /// labels under a title row (see `tables::take_title_rows`).
     /// `table_span_rows` counts the leading rows of this kind as header rows.
+    #[doc(hidden)]
     #[serde(skip)]
     pub header: bool,
     /// True for a cell of a table whose clean-up (`table_fix::fix_block`) and
     /// decorations wait for `table_fix::merge_spanned_tables`, because the
     /// table had covered cells. The repeated-header split can cut such a
     /// table into parts without covered cells, so each part keeps the flag.
+    #[doc(hidden)]
     #[serde(skip)]
     pub deferred_fix: bool,
 }

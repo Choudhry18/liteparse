@@ -32,17 +32,12 @@ struct Dense {
 
 /// Apply the clean-up to a table block in place (other blocks are untouched).
 ///
-/// A table with covered cells (see `tables::colspan_mask`) is left alone here.
-/// It keeps its column grid until `split_repeated_header_tables` has run, and
-/// then `merge_spanned_tables` turns it into a merged table and cleans it up.
+/// This function does not change a table with covered cells (see
+/// `tables::colspan_mask`). Such a table keeps its column grid through
+/// `split_repeated_header_tables`. Then `merge_spanned_tables` changes it into
+/// a merged table and cleans it up.
 pub(super) fn fix_block(block: &mut Block) {
-    if let Block::Table { header, rows } = block
-        && header
-            .iter()
-            .chain(rows.iter())
-            .flatten()
-            .any(|c| c.covered)
-    {
+    if has_covered_cells(block) {
         return;
     }
     match block {
@@ -71,25 +66,7 @@ pub(super) fn fix_block(block: &mut Block) {
             if out.iter().flatten().any(|c| c.colspan > 1 || c.rowspan > 1) {
                 return;
             }
-            let mut plain: Vec<Vec<Cell>> = out
-                .into_iter()
-                .map(|r| {
-                    r.into_iter()
-                        .map(|c| Cell {
-                            text: c.text,
-                            bbox: c.bbox,
-                            text_item_indices: c.text_item_indices,
-                            ..Cell::default()
-                        })
-                        .collect()
-                })
-                .collect();
-            if h > 0 && !plain.is_empty() {
-                *header = Some(plain.remove(0));
-            } else {
-                *header = None;
-            }
-            *rows = plain;
+            (*header, *rows) = plain_rows(out, h);
         }
         _ => {}
     }
@@ -115,8 +92,8 @@ pub(super) fn defer_fix(block: &mut Block) {
 /// clean-up of `fix_block` to it, and then the decorations of
 /// `decorate_table_cells`, in the same order as for other tables. Its covered
 /// cells are the spans of the merged table. When the clean-up leaves no span
-/// and at most one header row, the table goes back to a plain table, so it
-/// renders as on `main`. A part of a split table without covered cells
+/// and at most one header row, the table goes back to a plain table, and it
+/// renders as a pipe table. A part of a split table without covered cells
 /// (`Cell::deferred_fix`) gets the clean-up and decorations as a plain table.
 pub fn merge_spanned_tables(
     blocks: Vec<PositionedBlock>,
@@ -164,24 +141,31 @@ fn unspan_plain_table(block: &mut Block) {
     if !plain || *header_rows > 1 {
         return;
     }
-    let mut cells: Vec<Vec<Cell>> = rows
-        .iter()
-        .map(|row| {
-            row.iter()
+    let (header, rows) = plain_rows(std::mem::take(rows), *header_rows);
+    *block = Block::Table { header, rows };
+}
+
+/// Change span rows without spans into the header and the body rows of a
+/// plain table. The first row is the header when `header_rows` is not 0.
+fn plain_rows(
+    span_rows: Vec<Vec<SpanCell>>,
+    header_rows: usize,
+) -> (Option<Vec<Cell>>, Vec<Vec<Cell>>) {
+    let mut plain: Vec<Vec<Cell>> = span_rows
+        .into_iter()
+        .map(|r| {
+            r.into_iter()
                 .map(|c| Cell {
-                    text: c.text.clone(),
-                    bbox: c.bbox.clone(),
-                    text_item_indices: c.text_item_indices.clone(),
+                    text: c.text,
+                    bbox: c.bbox,
+                    text_item_indices: c.text_item_indices,
                     ..Cell::default()
                 })
                 .collect()
         })
         .collect();
-    let header = (*header_rows == 1 && !cells.is_empty()).then(|| cells.remove(0));
-    *block = Block::Table {
-        header,
-        rows: cells,
-    };
+    let header = (header_rows > 0 && !plain.is_empty()).then(|| plain.remove(0));
+    (header, plain)
 }
 
 /// Apply underline (`<u>…</u>`) and strikethrough (`~~…~~`) decorations from

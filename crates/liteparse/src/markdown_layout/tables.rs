@@ -353,8 +353,9 @@ pub(super) struct TableRun {
     pub(super) item_indices: Vec<usize>,
     /// For a ruled table with merged cells: the filled-cell count of the build
     /// without merges. `merge_table_runs` compares runs with this count, so
-    /// that the merges do not change which detector wins, the same as on
-    /// `main`. `None` for every other run.
+    /// that the merges do not change which detector wins. `Some` also tells
+    /// that the build without merges passed the prose test. `None` for every
+    /// other run.
     pub(super) filled_without_merges: Option<usize>,
 }
 
@@ -4217,8 +4218,8 @@ struct CellGrid {
     /// sides. See `colspan_mask`. The header fold gives the group's label to
     /// each column of the group.
     ruled_group: Vec<Vec<bool>>,
-    /// Per-row x-range of the top line of text, from `colspan_mask`. `None` in the build
-    /// without merges. See `take_title_rows`.
+    /// Per-row x-range of the top line of text, from `colspan_mask`. Each
+    /// value is `None` in the build without merges. See `take_title_rows`.
     text_extent: Vec<Option<(f32, f32)>>,
     /// Fraction of raw spans that cross an interior column boundary. Recorded
     /// so `build_ruled_table` can tell whether dropping short vertical rules
@@ -4881,7 +4882,7 @@ fn colspan_mask(
         };
     }
     // Put each vertical segment in the bucket of its nearest interior
-    // boundary, in one pass. Segments outside the grid's height are skipped.
+    // boundary, in one pass. The loop skips the segments outside the grid's height.
     let mut rules_at: Vec<Vec<(f32, f32)>> = vec![Vec::new(); n_cols];
     for v in raw_vs {
         if v.y_max < ys[0] || v.y_min > ys[n_rows] {
@@ -5067,9 +5068,9 @@ impl RowWord {
 /// part).
 fn is_digit_group_pair(a: &RowWord, b: &RowWord) -> bool {
     let gap = b.x0 - a.x1;
-    let head = a
-        .text
-        .trim_start_matches(['-', '+', '(', '$', '\u{20ac}', '\u{a3}', '\u{2212}']);
+    let head = a.text.trim_start_matches([
+        '-', '+', '(', '\u{2212}', '\u{2013}', '$', '\u{20ac}', '\u{a3}', '\u{a5}',
+    ]);
     let tail_digits = head
         .chars()
         .rev()
@@ -5122,7 +5123,7 @@ fn is_year_label(text: &str) -> bool {
 /// merge of real columns, so its boundaries stay cell edges.
 ///
 /// A group that holds only numbers and currency signs is a value, and a value
-/// stays in one column, as on `main` ("$ (1) $" | "343" was wrong). It merges
+/// stays in one column ("$ (1) $" | "343" is wrong). It merges
 /// only when drawn rules close the group on both sides (`edge_ruled`, one flag
 /// for each boundary `xs[k]`). A year label over its sub-columns ("2023" over
 /// a value and a "%" column, `is_year_label`) is not a value.
@@ -5660,7 +5661,7 @@ fn flatten_header_band(
             //   cell, the text of row `b` outside the merges comes from the
             //   split grid, because one text run can hold the labels of
             //   several columns ("Starter Growth Scale"). A band without merges
-            //   reads the replicated grid, the same as on `main`.
+            //   reads the replicated grid.
             let band_merged = cells.iter().take(b + 1).flatten().any(|c| c.covered);
             let label = |r: usize, c: usize| -> &Cell {
                 let row = &cells[r];
@@ -6385,7 +6386,7 @@ fn build_ruled_table_from(
             // fold does not copy a title into each column label. A caption prints
             // as a paragraph above the table. A header label comes back as the
             // first row of the table below. Only merged rows can be titles, so the
-            // build without merges keeps all its rows, the same as `main`.
+            // build without merges keeps all its rows.
             let (titles, kept_row_heights) =
                 grid.take_title_rows(kept_row_heights, xs[0], xs[xs.len() - 1]);
             let n_rows = grid.n_rows();
@@ -6545,15 +6546,15 @@ fn build_ruled_table_from(
             ))
         };
     if !merged.iter().flatten().any(|m| *m) {
-        return finish(&merged, true);
+        return finish(&[], true);
     }
     let unmerged = finish(&[], true)?;
     // The classifier drops a ruled table whose cells read as running prose
     // (`table_block_is_prose`), or that keeps less than `TABLE_MIN_TEXT_KEPT`
     // of the text of its lines (`run_text_kept`). Both tests read the cells
-    // without merges, the same as on `main`: a merged cell keeps the whole
-    // text of a row, so it can hide prose and keep a grid that `main` reads
-    // as text.
+    // without merges. A merged cell keeps the whole text of a row, so it can
+    // hide prose, or it can make a real table look like prose. Thus the
+    // merges cannot change which grids read as text.
     let dropped = super::classify::table_block_is_prose(&unmerged.0.block)
         || run_text_kept(&unmerged.0, lines).is_some_and(|kept| kept < TABLE_MIN_TEXT_KEPT);
     if dropped {
@@ -7256,6 +7257,78 @@ pub(super) fn escape_table_cell(s: &str) -> String {
 mod tests {
     use super::super::test_helpers::{line, line_with_spans, page, rect_borders, stroke};
     use super::*;
+
+    fn word(text: &str, x0: f32, x1: f32) -> RowWord {
+        RowWord {
+            x0,
+            x1,
+            text: text.to_string(),
+            line: 0,
+            em: 10.0,
+        }
+    }
+
+    #[test]
+    fn digit_group_pair_is_one_number() {
+        assert!(is_digit_group_pair(
+            &word("10", 0.0, 10.0),
+            &word("000", 13.0, 28.0)
+        ));
+        assert!(is_digit_group_pair(
+            &word("$1", 0.0, 10.0),
+            &word("250.50", 13.0, 40.0)
+        ));
+        assert!(is_digit_group_pair(
+            &word("\u{a5}10", 0.0, 15.0),
+            &word("000", 18.0, 33.0)
+        ));
+        assert!(is_digit_group_pair(
+            &word("\u{2013}12", 0.0, 15.0),
+            &word("500", 18.0, 33.0)
+        ));
+        // A gap wider than half the font size separates two numbers.
+        assert!(!is_digit_group_pair(
+            &word("10", 0.0, 10.0),
+            &word("000", 16.0, 31.0)
+        ));
+        // The right part must be a group of exactly 3 digits.
+        assert!(!is_digit_group_pair(
+            &word("10", 0.0, 10.0),
+            &word("00", 13.0, 23.0)
+        ));
+        // The left part must be 1 to 3 digits.
+        assert!(!is_digit_group_pair(
+            &word("1000", 0.0, 20.0),
+            &word("000", 23.0, 38.0)
+        ));
+    }
+
+    #[test]
+    fn year_label_accepts_footnote_marks_only() {
+        for t in [
+            "2023",
+            "1999",
+            "2024(1)(5)",
+            "2022*",
+            "2021\u{2020}",
+            "2020\u{b9}",
+        ] {
+            assert!(is_year_label(t), "{t}");
+        }
+        for t in ["1850", "202", "20234", "2023%", "2023.5", "FY2023"] {
+            assert!(!is_year_label(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn row_word_number_forms() {
+        for t in ["1,234", "-0.94", "(5.1)", "$12", "45%", "4*", "\u{2212}3"] {
+            assert!(word(t, 0.0, 1.0).is_number(), "{t}");
+        }
+        for t in ["$", "-", "Total", "12a", "N/A"] {
+            assert!(!word(t, 0.0, 1.0).is_number(), "{t}");
+        }
+    }
 
     /// A ruled row PDFium hands over as one item: cut at the spaces the rules pass through, and
     /// leave a span with no space near a rule (a real straddle) whole.
