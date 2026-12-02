@@ -515,8 +515,8 @@ on `main`.
 
 ### r13: fixes from the code review (2026-12-02)
 
-The PR branch `fix/ruled-colspan-554` holds one squashed commit (`e9e60fc`) and the r13 commit
-(`3346135`). r13 adds these changes:
+The PR branch `fix/ruled-colspan-554` holds one squashed commit (`71fb663`) with all the code
+of r13. r13 adds these changes to r11:
 - Smart mode no longer tests the merged table for prose (see `RULES.md` section 4).
 - Comments do not refer to `main`. `table_fix` shares one helper for plain rows. The
   digit-group test accepts `¥` and `–`. `Cell.header` and `Cell.deferred_fix` are hidden from

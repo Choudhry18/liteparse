@@ -1,7 +1,7 @@
 # Issue 554: the rules of the pull request, compared with `main`
 
 This file gives each rule that the pull request adds or changes, compared with upstream `main`
-`4730ebd`. It is correct for r13 (code commit `3346135` on the PR branch). r13 is r11 plus the Smart-mode rule in section 4. Each rule was checked
+`4730ebd`. It is correct for r13 (the squashed commit `71fb663` on the PR branch). r13 is r11 plus the Smart-mode rule in section 4. Each rule was checked
 against `gyat diff 4730ebd..be899ca`. All paths are in `crates/liteparse/src/markdown_layout/`.
 `NOTES.md` section 2 gives the older v11 list, and section 6 gives the history of each rule.
 
