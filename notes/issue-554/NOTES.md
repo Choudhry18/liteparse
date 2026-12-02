@@ -42,6 +42,9 @@ The cause is in `crates/liteparse/src/markdown_layout/tables.rs`:
 
 ## 2. The rules on the branch (v11)
 
+**Note:** this section gives the rules of v11, before the rebase. `RULES.md` gives the rules of
+r11 (`be899ca`), compared with `main` `4730ebd`. Use `RULES.md` for the pull request.
+
 All rules are in `tables.rs`, except for the output rules. Tables without covered cells give
 the same output as `main`.
 
@@ -615,6 +618,12 @@ on `main`.
     column labels in `main` and on the branch.
 11. **Two header lines in one ruled row** (`SERFF_TX ... page1284`). The grid cannot separate
     them, and `main` is also wrong there.
+11a. **A pipe table without a header makes a data row into the header** (Apple 10-K p51,
+    Victoria's Secret 10-K p55). The pipe table of `main` gets its first data row as the header
+    ("U.S. | $ 151,790"). r9 scored higher on these pages only because of wrong merges. r11
+    gives the same output as `main`. A test in r12 kept such tables as HTML without a header.
+    That did not help on these pages, and it changed JNPR, so r12 was reverted. Fix it in the
+    pipe-table header step, not in the merge rules (see section 5, the r11 results).
 
 ### C. Pages that read worse on the branch (out of scope)
 
@@ -748,3 +757,16 @@ The repository ignores `*.txt`. Add result files with `git add -f`.
 A push to `main` of the fork `Choudhry18/liteparse` starts the upstream workflows. On
 2026-11-18, GitHub did not start the jobs because of a billing lock on the account. A push of a
 branch starts no workflow.
+
+## 11. The tools in `tools/`
+
+- `tools/review5/`: the scripts of the second independent review. `wordloss.py` and
+  `vanish.py` find words that a branch output loses, compared with `main`. `newparas.py` finds
+  new paragraphs whose text is also in a table cell. `blocks.py` lists the blocks of a JSON
+  output. `review5_adv.rs` holds the adversarial synthetic tables of the reviewer. `run.sh`
+  and `fmt.sh` make the outputs.
+- `tools/fmtcmp/`: the checks that plain text and JSON do not change. `cmp2.sh <binA> <binB>
+  <pdf>` prints the PDF when the markdown is different. `cmp.sh` and `cmp11.sh` compare the
+  formats of `main2` with r9 and r11. `speed.txt` holds the sample of 300 PDFs for the speed check.
+- Set `S` to the work directory before you run a script. The scripts expect the binaries in
+  `$S/bin` and the outputs in `$S/review5/out`.
