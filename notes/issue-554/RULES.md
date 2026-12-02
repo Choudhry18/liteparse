@@ -1,7 +1,7 @@
 # Issue 554: the rules of the pull request, compared with `main`
 
 This file gives each rule that the pull request adds or changes, compared with upstream `main`
-`4730ebd`. It is correct for r11 (`be899ca`, code commit `2c60785`). Each rule was checked
+`4730ebd`. It is correct for r13 (code commit `3346135` on the PR branch). r13 is r11 plus the Smart-mode rule in section 4. Each rule was checked
 against `gyat diff 4730ebd..be899ca`. All paths are in `crates/liteparse/src/markdown_layout/`.
 `NOTES.md` section 2 gives the older v11 list, and section 6 gives the history of each rule.
 
@@ -65,6 +65,9 @@ These guards run after the growth. Each guard cancels the full group.
 - The prose test (`table_block_is_prose`) and the text-kept test (`TABLE_MIN_TEXT_KEPT`, 70%)
   read the build without merges. When one of them fails, the function returns the build
   without merges, and the classifier drops it as on `main`.
+- (r13) In Smart mode (a layout model is present), the classifier tests the ruled runs for prose
+  again. A run with merges (`filled_without_merges` is `Some`) skips that test, because its
+  build without merges passed it.
 - `merge_table_runs` compares the ruled run and the borderless run with the filled-cell count
   of the build without merges (`TableRun::filled_without_merges`). Without this rule, merges
   changed the detector that won (`japan--11_ISA_COE--p1`).

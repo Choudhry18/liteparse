@@ -513,6 +513,25 @@ below gives the r9 count in `verdicts.tsv`: 18 scorer,
 longer score lower. On `dense_table_157`, "% Change" still covers 2 of its 7 columns, the same as
 on `main`.
 
+### r13: fixes from the code review (2026-12-02)
+
+The PR branch `fix/ruled-colspan-554` holds one squashed commit (`e9e60fc`) and the r13 commit
+(`3346135`). r13 adds these changes:
+- Smart mode no longer tests the merged table for prose (see `RULES.md` section 4).
+- Comments do not refer to `main`. `table_fix` shares one helper for plain rows. The
+  digit-group test accepts `¥` and `–`. `Cell.header` and `Cell.deferred_fix` are hidden from
+  the docs. The extraction guide gives `merged_table`.
+- New tests: contested growth, a short row with drawn rules, a form row under a title, and unit
+  tests for the number helpers. Each new integration test fails when its rule is disabled.
+
+**Check:** r13 gives byte-identical markdown and `--format json` to r11 on all 2,353 table and
+form pages (`tools/fmtcmp/cmp13.sh`). The benchmarks use no layout model, so the Smart-mode
+change cannot show in them. Thus the r11 results stay correct for r13.
+
+Open from the code review: bindings without span fields (a separate PR), one shared test for
+group-label rows (it changes the output, so it needs a benchmark run), and the long `finish`
+closure.
+
 ## 6. Version history
 
 - **v1.** This was the first merge rule. The density gate excused covered cells, and the JSON used
